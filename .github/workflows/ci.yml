@@ -65,7 +65,7 @@ jobs:
 
           missing=()
           for endpoint in /api/bridge/v1/state /api/bridge/v1/timelapse; do
-            if ! grep -Fq "`GET $endpoint`" <<<"$api_doc" || ! grep -Fq "\"$endpoint\"" <<<"$api_source"; then
+            if ! grep -Fq "$endpoint" <<<"$api_doc" || ! grep -Fq "$endpoint" <<<"$api_source"; then
               missing+=("$endpoint")
             fi
           done
