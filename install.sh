@@ -312,7 +312,7 @@ fi
 
 printf '\nBuilding ATLAS//ICE//BRIDGE...\n'
 printf '\nBuilding ATLAS//ICE//BRIDGE...\n'
-printf 'Go downloads any missing modules, then compiles with one worker to keep memory use low. On Raspberry Pi, this can take a few minutes.\n'
+printf 'Go downloads any missing modules, then compiles with one worker to keep memory use low. On a small Raspberry Pi, budget roughly 2-10 minutes for the first build; hardware, swap and network speed can change this.\n'
 build_log="$tmp_dir/go-build.log"
 GOMAXPROCS=2 "$go_bin" -C "$repository_dir" build -p=1 -trimpath -ldflags='-s -w' -o "$tmp_dir/atlas-ice-bridge" ./cmd/bridge >"$build_log" 2>&1 &
 build_pid=$!
