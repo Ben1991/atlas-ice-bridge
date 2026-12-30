@@ -45,6 +45,12 @@ type cache struct {
 	ready bool
 }
 
+const (
+	maxResponseBytes = 1 << 20
+	maxDecoyCount    = 128
+	maxDecoyIDLength = 64
+)
+
 func main() {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -74,14 +80,16 @@ func main() {
 			return
 		}
 		c.RLock()
-		defer c.RUnlock()
 		if !c.ready {
+			c.RUnlock()
 			http.Error(w, "upstream state unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		state := c.state
+		c.RUnlock()
 		w.Header().Set("content-type", "application/json")
 		w.Header().Set("cache-control", "no-store")
-		_ = json.NewEncoder(w).Encode(c.state)
+		_ = json.NewEncoder(w).Encode(state)
 	})
 
 	serverHTTP := &http.Server{
@@ -118,8 +126,12 @@ func loadConfig() (config, error) {
 		return config{}, errors.New("BRIDGE_LISTEN must include a port between 1 and 65535")
 	}
 	u, err := url.Parse(base)
-	if err != nil || u.Scheme != "http" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawPath != "" || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Scheme != "http" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawPath != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return config{}, errors.New("ATLAS_URL must be a plain local HTTP URL")
+	}
+	upstreamPort, err := strconv.Atoi(u.Port())
+	if err != nil || upstreamPort < 1 || upstreamPort > 65535 {
+		return config{}, errors.New("ATLAS_URL must include a port between 1 and 65535")
 	}
 	host := strings.ToLower(u.Hostname())
 	ip := net.ParseIP(host)
@@ -130,7 +142,7 @@ func loadConfig() (config, error) {
 }
 
 func poll(ctx context.Context, cfg config, c *cache) {
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := newAPIClient()
 	refresh := func() {
 		state, err := fetchState(ctx, client, cfg)
 		if err != nil {
@@ -154,6 +166,15 @@ func poll(ctx context.Context, cfg config, c *cache) {
 		case <-ticker.C:
 			refresh()
 		}
+	}
+}
+
+func newAPIClient() *http.Client {
+	return &http.Client{
+		Timeout: 8 * time.Second,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
 }
 
@@ -195,6 +216,9 @@ func fetchState(ctx context.Context, client *http.Client, cfg config) (safeState
 	}
 	state.Decoys = map[string]int{}
 	if raw, ok := stateDoc["decoys"].(map[string]any); ok {
+		if len(raw) > maxDecoyCount {
+			return safeState{}, errors.New("state response contains too many decoys")
+		}
 		for id, item := range raw {
 			if counts, ok := item.(map[string]any); ok {
 				hits, present := counts["hits"]
@@ -204,6 +228,9 @@ func fetchState(ctx context.Context, client *http.Client, cfg config) (safeState
 				value, valid := intValue(hits)
 				if !valid {
 					return safeState{}, fmt.Errorf("decoy %q has an invalid hits counter", id)
+				}
+				if !validDecoyID(id) {
+					return safeState{}, errors.New("state response contains an invalid decoy ID")
 				}
 				state.Decoys[id] = value
 			}
@@ -215,6 +242,18 @@ func fetchState(ctx context.Context, client *http.Client, cfg config) (safeState
 		return safeState{}, errors.New("timelapse response has no valid attacks_7d counter")
 	}
 	return state, nil
+}
+
+func validDecoyID(id string) bool {
+	if id == "" || len(id) > maxDecoyIDLength {
+		return false
+	}
+	for _, r := range id {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 func fetchJSON(ctx context.Context, client *http.Client, url, token string) (map[string]any, error) {
@@ -232,11 +271,11 @@ func fetchJSON(ctx context.Context, client *http.Client, url, token string) (map
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s returned %s", url, resp.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(body) > 1<<20 {
+	if len(body) > maxResponseBytes {
 		return nil, errors.New("response exceeds 1 MiB")
 	}
 	var doc map[string]any
@@ -275,25 +314,27 @@ func privateLANOnly(next http.Handler) http.Handler {
 }
 
 func intValue(v any) (int, bool) {
-	var f float64
 	switch n := v.(type) {
 	case json.Number:
-		parsed, err := n.Float64()
+		parsed, err := n.Int64()
 		if err != nil {
 			return 0, false
 		}
-		f = parsed
+		maxInt := int64(^uint(0) >> 1)
+		if parsed < 0 || parsed > maxInt {
+			return 0, false
+		}
+		return int(parsed), true
 	case int:
 		return n, n >= 0
 	case float64:
-		f = n
+		if n < 0 || n >= math.Ldexp(1, strconv.IntSize-1) || math.Trunc(n) != n || math.IsNaN(n) || math.IsInf(n, 0) {
+			return 0, false
+		}
+		return int(n), true
 	default:
 		return 0, false
 	}
-	if f < 0 || f >= math.Ldexp(1, strconv.IntSize-1) || math.Trunc(f) != f || math.IsNaN(f) || math.IsInf(f, 0) {
-		return 0, false
-	}
-	return int(f), true
 }
 
 func floatValue(v any) (float64, bool) {
