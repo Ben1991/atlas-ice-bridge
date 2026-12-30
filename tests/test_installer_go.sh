@@ -103,6 +103,21 @@ test_bad_archive_preserves_existing_toolchain() {
   [[ ! -e "$MOCK_TAR_MARKER" ]] || fail 'archive extraction ran before checksum validation'
 }
 
+test_invalid_extracted_go_preserves_existing_toolchain() {
+  local archive="$test_dir/invalid-extract.tar.gz" target="$test_dir/preserve-extract/go1.27.5" result
+  printf 'fixture archive' >"$archive"
+  write_go "$mock_bin/go" "1.25.0"
+  write_go "$target/bin/go" "1.27.5"
+  export MOCK_TAR_MARKER="$test_dir/invalid-extract-tar-called"
+  unset MOCK_CHECKSUM_FAIL
+  export MOCK_EXTRACT_VERSION="1.25.0" MOCK_EXTRACT_MODE=ok
+
+  if result="$(install_managed_go_archive "$archive" valid-sha "$target" "$test_dir/invalid-extract-stage" 2>&1)"; then
+    fail 'archive containing an unsupported Go version was accepted'
+  fi
+  go_is_compatible "$target/bin/go" || fail 'existing managed toolchain was damaged by extracted-version validation failure'
+}
+
 test_unusable_managed_toolchain_is_replaced_after_validation() {
   local archive="$test_dir/replacement.tar.gz" target="$test_dir/replace/go1.27.5" result
   printf 'fixture archive' >"$archive"
@@ -122,6 +137,7 @@ test_compatible_go_in_path_is_reused
 test_managed_go_is_reused_when_path_version_is_old
 test_missing_go_is_installed_from_valid_archive
 test_bad_archive_preserves_existing_toolchain
+test_invalid_extracted_go_preserves_existing_toolchain
 test_unusable_managed_toolchain_is_replaced_after_validation
 
 PATH="$original_path"
