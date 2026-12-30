@@ -38,8 +38,10 @@ printf '%s' "$bridge_state" | jq -e '
   ([.now, .seconds, .bans, .ai, .community, .attacks_7d] | all(.[]; type == "number")) and
   ([.stages[]] | all(.[]; type == "number")) and
   ([.decoys[]] | all(.[]; type == "number")) and
-  (["feed", "live", "replay", "replayIp", "families"] | all(. as $key; has($key) | not))
+  . as $response |
+  (["feed", "live", "replay", "replayIp", "families"] | all(.[]; . as $key | ($response | has($key) | not)))
 ' >/dev/null
 
 printf 'End-to-end check passed: ATLAS//ICE read-only endpoints and the local Bridge projection are reachable.\n'
+
 
