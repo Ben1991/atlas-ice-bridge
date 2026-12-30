@@ -175,12 +175,16 @@ ask_secret atlas_token "ATLAS read-only token from ATLAS//ICE" "$atlas_token"
 atlas_api_reachable() {
   local endpoint status
   for endpoint in /api/bridge/v1/state /api/bridge/v1/timelapse; do
-    status="$(curl --config - --silent --show-error --max-time 5 --output /dev/null --write-out '%{http_code}' 2>/dev/null <<EOF
+    if status="$(curl --config - --silent --show-error --max-time 5 --output /dev/null --write-out '%{http_code}' 2>/dev/null <<EOF
 header = "Authorization: Bearer ${atlas_token}"
 header = "Accept: application/json"
 url = "${atlas_url%/}${endpoint}"
 EOF
-      || true)"
+    )"; then
+      :
+    else
+      status=000
+    fi
     [[ "$status" == 200 ]] || return 1
   done
 }
