@@ -13,11 +13,13 @@ die() {
 }
 
 yes_mode=false
+update_mode=false
 while (($#)); do
   case "$1" in
     --yes|-y) yes_mode=true ;;
+    --update) update_mode=true ;;
     -h|--help)
-      printf 'Usage: sudo ./install.sh [--yes]\n'
+      printf 'Usage: sudo ./install.sh [--yes] [--update]\n'
       printf 'Interactive setup is the default. --yes uses environment variables and existing configuration.\n'
       exit 0
       ;;
@@ -28,6 +30,12 @@ done
 
 [[ "$EUID" -eq 0 ]] || die "Run as root, for example: sudo ./install.sh"
 command -v systemctl >/dev/null 2>&1 || die "systemd is required. Run this on the Ubuntu host that runs ATLAS//ICE."
+
+if ! systemctl cat atlas-ice.service >/dev/null 2>&1 && ! command -v atlas-ice >/dev/null 2>&1; then
+  printf 'WARNING: No local ATLAS//ICE installation was detected (no atlas-ice.service or atlas-ice command).\n' >&2
+  printf 'The Bridge needs ATLAS//ICE on this host and its read-only API enabled before telemetry can work.\n' >&2
+  printf 'If ATLAS//ICE is installed under a custom service or path, check ATLAS_URL and the local token after setup.\n\n' >&2
+fi
 
 if [[ -r /etc/os-release ]]; then
   # shellcheck disable=SC1091
@@ -120,6 +128,34 @@ ask_secret() {
   printf -v "$variable_name" '%s' "${answer:-$default_value}"
 }
 
+ask_optional_secret() {
+  local variable_name="$1" prompt="$2" default_value="$3" answer=""
+  if [[ "$yes_mode" == true ]]; then
+    if [[ "${BRIDGE_PASSWORD+x}" == x ]]; then
+      printf -v "$variable_name" '%s' "$BRIDGE_PASSWORD"
+    elif [[ "${BRIDGE_DISABLE_PASSWORD:-false}" == true ]]; then
+      printf -v "$variable_name" '%s' ""
+    else
+      printf -v "$variable_name" '%s' "$default_value"
+    fi
+    return
+  fi
+  if [[ -n "$default_value" ]]; then
+    printf '%s [Enter keeps current; - disables]: ' "$prompt" >/dev/tty
+  else
+    printf '%s [optional; Enter disables]: ' "$prompt" >/dev/tty
+  fi
+  IFS= read -r -s answer </dev/tty || die "Could not read the optional secret for $variable_name."
+  printf '\n' >/dev/tty
+  if [[ "$answer" == "-" ]]; then
+    printf -v "$variable_name" '%s' ""
+  elif [[ -z "$answer" ]]; then
+    printf -v "$variable_name" '%s' "$default_value"
+  else
+    printf -v "$variable_name" '%s' "$answer"
+  fi
+}
+
 printf '\nATLAS//ICE//BRIDGE setup\n'
 printf 'A small local service on the same Ubuntu host as ATLAS//ICE.\n\n'
 
@@ -136,6 +172,50 @@ atlas_token="${ATLAS_READ_ONLY_TOKEN:-$atlas_token_default}"
 ask_secret atlas_token "ATLAS read-only token from ATLAS//ICE" "$atlas_token"
 [[ "$atlas_token" =~ ^[A-Za-z0-9._~+/=-]{32,4096}$ ]] || die "Enter the scoped ATLAS read-only token (32-4096 safe token characters). Do not use the dashboard password."
 
+atlas_api_reachable() {
+  local endpoint status
+  for endpoint in /api/bridge/v1/state /api/bridge/v1/timelapse; do
+    status="$(curl --config - --silent --show-error --max-time 5 --output /dev/null --write-out '%{http_code}' 2>/dev/null <<EOF
+header = "Authorization: Bearer ${atlas_token}"
+header = "Accept: application/json"
+url = "${atlas_url%/}${endpoint}"
+EOF
+      || true)"
+    [[ "$status" == 200 ]] || return 1
+  done
+}
+
+if [[ "$update_mode" == true ]]; then
+  if ! atlas_api_reachable; then
+    printf 'WARNING: ATLAS//ICE did not accept the stored read-only token during this update.\n' >&2
+    printf 'The update will continue; Home Assistant will show the ATLAS API status and last successful poll.\n' >&2
+  else
+    printf 'ATLAS//ICE read-only API connection verified.\n'
+  fi
+else
+  while ! atlas_api_reachable; do
+    printf 'ERROR: ATLAS//ICE did not return both read-only Bridge endpoints with that token.\n' >&2
+    printf 'Check that ATLAS//ICE v1.50.0 or newer is running and that the token from `sudo atlas-ice token new` is active.\n' >&2
+    if [[ "$yes_mode" == true ]]; then
+      die "A successful ATLAS//ICE token check is required for a new installation. Correct the token/API and rerun install.sh."
+    fi
+    printf 'Enter a replacement ATLAS read-only token (hidden), press Enter to retry, or type q to cancel: ' >/dev/tty
+    IFS= read -r -s retry_token </dev/tty || die "Could not read a replacement token."
+    printf '\n' >/dev/tty
+    [[ "$retry_token" != q && "$retry_token" != Q ]] || die "Bridge setup stopped."
+    if [[ -n "$retry_token" ]]; then
+      [[ "$retry_token" =~ ^[A-Za-z0-9._~+/=-]{32,4096}$ ]] || {
+        printf 'That value does not look like a scoped ATLAS read-only token.\n' >&2
+        unset retry_token
+        continue
+      }
+      atlas_token="$retry_token"
+      unset retry_token
+    fi
+  done
+  printf 'ATLAS//ICE read-only API connection verified.\n'
+fi
+
 old_listen="$(read_existing_value BRIDGE_LISTEN)"
 old_port="${old_listen##*:}"
 bridge_port="${BRIDGE_PORT:-${old_port:-8091}}"
@@ -144,16 +224,15 @@ ask_value bridge_port "Bridge listen port" "$bridge_port"
 (( 10#$bridge_port >= 1 && 10#$bridge_port <= 65535 )) || die "Enter a numeric port between 1 and 65535."
 bridge_listen="0.0.0.0:${bridge_port}"
 
-bridge_token_default="$(read_existing_value BRIDGE_TOKEN)"
-bridge_token="${BRIDGE_TOKEN:-$bridge_token_default}"
-new_bridge_token=false
-if [[ -z "$bridge_token" ]]; then
-  bridge_token="$(openssl rand -hex 32)"
-  new_bridge_token=true
-elif [[ -z "$bridge_token_default" ]]; then
-  new_bridge_token=true
+bridge_password_default="$(read_existing_value BRIDGE_PASSWORD)"
+if [[ -z "$bridge_password_default" ]]; then
+  bridge_password_default="$(read_existing_value BRIDGE_TOKEN)"
 fi
-[[ "$bridge_token" =~ ^[A-Za-z0-9._~+/=-]{32,4096}$ ]] || die "BRIDGE_TOKEN must contain 32-4096 safe token characters."
+bridge_password="${BRIDGE_PASSWORD:-$bridge_password_default}"
+ask_optional_secret bridge_password "Password for Home Assistant access" "$bridge_password_default"
+if [[ -n "$bridge_password" ]]; then
+  [[ "$bridge_password" =~ ^[A-Za-z0-9._~+/=-]{16,256}$ ]] || die "Use a 16-256 character password containing only letters, numbers, . _ ~ + / = or -. Use '-' at the password prompt to disable authentication."
+fi
 
 go_bin="$(command -v go || true)"
 go_ok=false
@@ -206,12 +285,12 @@ install -o root -g root -m 0600 /dev/null "$ENV_FILE"
 cat >"$ENV_FILE" <<EOF
 ATLAS_URL=${atlas_url%/}
 ATLAS_READ_ONLY_TOKEN=${atlas_token}
-BRIDGE_TOKEN=${bridge_token}
+BRIDGE_PASSWORD=${bridge_password}
 BRIDGE_LISTEN=${bridge_listen}
 POLL_INTERVAL=15s
 EOF
 chmod 0600 "$ENV_FILE"
-unset atlas_token bridge_token
+unset atlas_token bridge_password
 
 install -o root -g root -m 0644 "$repository_dir/systemd/ice-bridge.service" "/etc/systemd/system/${SERVICE_NAME}.service"
 systemctl daemon-reload
@@ -219,12 +298,10 @@ systemctl enable "$SERVICE_NAME"
 systemctl restart "$SERVICE_NAME"
 
 printf '\nATLAS//ICE//BRIDGE is installed on TCP %s.\n' "$bridge_port"
-if [[ "$new_bridge_token" == true ]]; then
-  # The new token is displayed once so it can be entered in Home Assistant.
-  bridge_token="$(read_existing_value BRIDGE_TOKEN)"
-  printf 'Enter this Bridge token in Home Assistant now; it will not be printed again:\n%s\n' "$bridge_token"
+if [[ -n "$(read_existing_value BRIDGE_PASSWORD)" ]]; then
+  printf 'Home Assistant access requires the password you entered. Enter the same password in the integration setup.\n'
 else
-  printf 'The existing Bridge token was kept.\n'
+  printf 'Home Assistant password authentication is disabled; local-network clients can read the numeric API.\n'
 fi
 printf '\nRestrict TCP %s in the host firewall to Home Assistant and trusted operator devices.\n' "$bridge_port"
 printf 'Check service logs with: sudo journalctl -u %s -n 50 --no-pager\n' "$SERVICE_NAME"

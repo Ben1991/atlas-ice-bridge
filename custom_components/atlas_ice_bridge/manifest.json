@@ -1,7 +1,7 @@
 {
   "domain": "atlas_ice_bridge",
   "name": "ATLAS//ICE//BRIDGE",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "documentation": "https://github.com/Ben1991/atlas-ice-bridge",
   "requirements": [],
   "codeowners": ["@Ben1991"],
