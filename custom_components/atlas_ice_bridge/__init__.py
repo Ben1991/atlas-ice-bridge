@@ -44,6 +44,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if any(
             not isinstance(payload[key], (int, float))
             or isinstance(payload[key], bool)
+            or payload[key] < 0
             or not math.isfinite(payload[key])
             for key in numeric
         ):
@@ -52,12 +53,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if (
             not isinstance(stages, list)
             or len(stages) != 3
-            or any(not isinstance(value, int) or isinstance(value, bool) for value in stages)
+            or any(not isinstance(value, int) or isinstance(value, bool) or value < 0 for value in stages)
         ):
             raise UpdateFailed("Bridge state has an invalid stage counter array")
         decoys = payload["decoys"]
         if not isinstance(decoys, dict) or any(
-            not isinstance(value, int) or isinstance(value, bool) for value in decoys.values()
+            not isinstance(value, int) or isinstance(value, bool) or value < 0 for value in decoys.values()
         ):
             raise UpdateFailed("Bridge state has invalid decoy counters")
         return payload
