@@ -12,7 +12,14 @@
         "data": { "token": "Bridge token" }
       }
     },
-    "abort": { "already_configured": "This bridge is already configured." }
+    "abort": {
+      "already_configured": "This bridge is already configured.",
+      "invalid_discovered_host": "Discovery returned an address outside the local network."
+    },
+    "error": {
+      "invalid_host": "Enter a loopback, private or link-local IP address.",
+      "token_too_short": "Use a token with at least 32 characters."
+    }
   }
 }
 
