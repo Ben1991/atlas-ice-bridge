@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -20,7 +21,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     session = async_get_clientsession(hass)
 
     async def async_update_data() -> dict:
-        url = f"http://{host}:{port}{API_PATH}"
+        url_host = f"[{host}]" if ":" in host else host
+        url = f"http://{url_host}:{port}{API_PATH}"
         try:
             async with session.get(
                 url,
@@ -35,6 +37,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             raise UpdateFailed(f"Could not read the local ATLAS//ICE//BRIDGE: {err}") from err
         if not isinstance(payload, dict):
             raise UpdateFailed("Bridge returned an invalid state document")
+        required = ("updated_at", "now", "seconds", "bans", "ai", "community", "stages", "decoys", "attacks_7d")
+        if any(key not in payload for key in required):
+            raise UpdateFailed("Bridge state is missing required counters")
+        numeric = ("now", "seconds", "bans", "ai", "community", "attacks_7d")
+        if any(
+            not isinstance(payload[key], (int, float))
+            or isinstance(payload[key], bool)
+            or not math.isfinite(payload[key])
+            for key in numeric
+        ):
+            raise UpdateFailed("Bridge state contains a non-numeric counter")
+        stages = payload["stages"]
+        if (
+            not isinstance(stages, list)
+            or len(stages) != 3
+            or any(not isinstance(value, int) or isinstance(value, bool) for value in stages)
+        ):
+            raise UpdateFailed("Bridge state has an invalid stage counter array")
+        decoys = payload["decoys"]
+        if not isinstance(decoys, dict) or any(
+            not isinstance(value, int) or isinstance(value, bool) for value in decoys.values()
+        ):
+            raise UpdateFailed("Bridge state has invalid decoy counters")
         return payload
 
     coordinator = DataUpdateCoordinator(
