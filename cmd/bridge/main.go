@@ -109,11 +109,16 @@ func loadConfig() (config, error) {
 	if len(cfg.atlasToken) < 32 || len(cfg.bridgeToken) < 32 {
 		return config{}, errors.New("ATLAS_READ_ONLY_TOKEN and BRIDGE_TOKEN must each contain at least 32 characters")
 	}
-	if _, _, err := net.SplitHostPort(listen); err != nil {
+	_, portText, err := net.SplitHostPort(listen)
+	if err != nil {
 		return config{}, fmt.Errorf("invalid BRIDGE_LISTEN: %w", err)
 	}
+	listenPort, err := strconv.Atoi(portText)
+	if err != nil || listenPort < 1 || listenPort > 65535 {
+		return config{}, errors.New("BRIDGE_LISTEN must include a port between 1 and 65535")
+	}
 	u, err := url.Parse(base)
-	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Scheme != "http" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawPath != "" || u.RawQuery != "" || u.Fragment != "" {
 		return config{}, errors.New("ATLAS_URL must be a plain local HTTP URL")
 	}
 	host := strings.ToLower(u.Hostname())
@@ -285,7 +290,7 @@ func intValue(v any) (int, bool) {
 	default:
 		return 0, false
 	}
-	if f < 0 || f > float64(int(^uint(0)>>1)) || math.Trunc(f) != f || math.IsNaN(f) || math.IsInf(f, 0) {
+	if f < 0 || f >= math.Ldexp(1, strconv.IntSize-1) || math.Trunc(f) != f || math.IsNaN(f) || math.IsInf(f, 0) {
 		return 0, false
 	}
 	return int(f), true
