@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a problem with the Bridge, installer or Home Assistant integration.
+title: "Bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Do not include tokens, dashboard credentials, real attacker addresses, commands or production logs. Use the private vulnerability reporting route for security issues."
+  - type: input
+    id: version
+    attributes:
+      label: Bridge version or commit
+      placeholder: "main @ abc1234"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Ubuntu version, architecture and Home Assistant version.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Include sanitized error messages only. Remove hostnames, addresses and secrets.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+
