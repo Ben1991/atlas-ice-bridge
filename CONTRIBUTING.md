@@ -37,6 +37,8 @@ Before submitting, check that:
 - the installer does not overwrite unrelated service configuration or weaken file permissions;
 - documentation says whether a behavior is implemented or still depends on ATLAS//ICE.
 
+The recommended `main` branch rules and repository security settings are documented in [docs/REPOSITORY_RULES.md](docs/REPOSITORY_RULES.md).
+
 ## Code style
 
 Use `gofmt` for Go files. Keep Python compatible with the project's Home Assistant target, use the standard library where possible, and avoid new runtime dependencies unless they solve a clear need. Prefer explicit validation and small changes over broad refactoring.
