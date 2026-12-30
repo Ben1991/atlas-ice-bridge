@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -23,7 +24,7 @@ import (
 
 type config struct {
 	atlasBase, atlasToken, bridgeToken, listen string
-	interval time.Duration
+	interval                                   time.Duration
 }
 
 type safeState struct {
@@ -55,7 +56,7 @@ func main() {
 	c := &cache{}
 	go poll(ctx, cfg, c)
 
-	server, err := zeroconf.Register("ATLAS//ICE//BRIDGE", "_atlas-ice-bridge._tcp", "local.", port(cfg.listen), nil, []string{"version=0.1.0", "api=/api/v1/state"})
+	server, err := zeroconf.Register("ATLAS//ICE//BRIDGE", "_atlas-ice-bridge._tcp", "local.", port(cfg.listen), []string{"version=0.1.0", "api=/api/v1/state"}, nil)
 	if err != nil {
 		log.Printf("mDNS advertisement unavailable: %v", err)
 	} else {
@@ -226,11 +227,21 @@ func fetchJSON(ctx context.Context, client *http.Client, url, token string) (map
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s returned %s", url, resp.Status)
 	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > 1<<20 {
+		return nil, errors.New("response exceeds 1 MiB")
+	}
 	var doc map[string]any
-	decoder := json.NewDecoder(io.LimitReader(resp.Body, 1<<20))
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	if err := decoder.Decode(&doc); err != nil {
 		return nil, err
+	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("response contains trailing JSON data")
 	}
 	if doc == nil {
 		return nil, errors.New("response must be a JSON object")
@@ -298,6 +309,11 @@ func floatValue(v any) (float64, bool) {
 	}
 	return f, f >= 0 && !math.IsNaN(f) && !math.IsInf(f, 0)
 }
-func env(key, fallback string) string { if v := os.Getenv(key); v != "" { return v }; return fallback }
+func env(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
 func port(addr string) int { _, p, _ := net.SplitHostPort(addr); n, _ := strconv.Atoi(p); return n }
 
