@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFetchStateUsesScopedBearerAndDropsUnapprovedFields(t *testing.T) {
@@ -104,23 +106,27 @@ func TestAPIClientDoesNotFollowRedirects(t *testing.T) {
 
 func TestBridgeAuthorization(t *testing.T) {
 	for _, test := range []struct {
-		name   string
-		header string
-		want   bool
+		name     string
+		username string
+		password string
+		want     bool
 	}{
-		{"valid", "Bearer a-bridge-token-that-is-long-enough", true},
-		{"wrong token", "Bearer wrong", false},
-		{"wrong scheme", "Basic a-bridge-token-that-is-long-enough", false},
-		{"trailing whitespace", "Bearer a-bridge-token-that-is-long-enough ", false},
-		{"missing", "", false},
+		{"valid", "bridge", "my-own-bridge-password-123", true},
+		{"wrong user", "admin", "my-own-bridge-password-123", false},
+		{"wrong password", "bridge", "wrong-password", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, "/api/v1/state", nil)
-			r.Header.Set("Authorization", test.header)
-			if got := authorized(r, "a-bridge-token-that-is-long-enough"); got != test.want {
+			if test.username != "" {
+				r.SetBasicAuth(test.username, test.password)
+			}
+			if got := authorized(r, "my-own-bridge-password-123"); got != test.want {
 				t.Fatalf("authorized() = %v, want %v", got, test.want)
 			}
 		})
+	}
+	if !authorized(httptest.NewRequest(http.MethodGet, "/api/v1/state", nil), "") {
+		t.Fatal("an empty configured password must allow local API access without credentials")
 	}
 }
 
@@ -202,11 +208,203 @@ func TestLoadConfigRejectsInvalidAddressesAndPorts(t *testing.T) {
 			t.Setenv("ATLAS_URL", test.atlasURL)
 			t.Setenv("BRIDGE_LISTEN", test.listen)
 			t.Setenv("ATLAS_READ_ONLY_TOKEN", "read-token-which-is-long-enough-for-tests")
-			t.Setenv("BRIDGE_TOKEN", "bridge-token-which-is-long-enough-for-tests")
+			t.Setenv("BRIDGE_PASSWORD", "my-own-bridge-password-123")
 			if _, err := loadConfig(); err == nil {
 				t.Fatal("loadConfig unexpectedly accepted an invalid address or port")
 			}
 		})
+	}
+}
+
+func TestLoadConfigPreservesLegacyBridgeTokenWhenNoPasswordSettingExists(t *testing.T) {
+	oldPassword, hadPassword := os.LookupEnv("BRIDGE_PASSWORD")
+	if err := os.Unsetenv("BRIDGE_PASSWORD"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if hadPassword {
+			_ = os.Setenv("BRIDGE_PASSWORD", oldPassword)
+		} else {
+			_ = os.Unsetenv("BRIDGE_PASSWORD")
+		}
+	})
+	t.Setenv("ATLAS_URL", "http://127.0.0.1:8090")
+	t.Setenv("BRIDGE_LISTEN", "0.0.0.0:8091")
+	t.Setenv("ATLAS_READ_ONLY_TOKEN", "read-token-which-is-long-enough-for-tests")
+	t.Setenv("BRIDGE_TOKEN", "legacy-bridge-token-that-is-long-enough")
+
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.bridgePassword != "legacy-bridge-token-that-is-long-enough" {
+		t.Fatal("legacy bridge credential was not retained as the local password")
+	}
+
+	t.Setenv("BRIDGE_PASSWORD", "")
+	cfg, err = loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.bridgePassword != "" {
+		t.Fatal("an explicitly empty new password setting must disable authentication")
+	}
+}
+
+func TestBridgeEndToEndWithATLASAndOptionalHomeAssistantPassword(t *testing.T) {
+	const atlasToken = "scoped-atlas-read-token-which-is-long-enough"
+	const bridgePassword = "home-assistant-password-chosen-by-user"
+
+	atlas := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+atlasToken {
+			t.Errorf("upstream request used unexpected credentials")
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("content-type", "application/json")
+		switch r.URL.Path {
+		case "/api/bridge/v1/state":
+			_, _ = w.Write([]byte(`{"now":4,"seconds":31.5,"bans":12,"ai":2,"community":8,"stages":[1,2,3],"decoys":{"ssh":{"hits":19},"mazePages":500},"feed":[{"ip":"203.0.113.8"}]}`))
+		case "/api/bridge/v1/timelapse":
+			_, _ = w.Write([]byte(`{"attacks_7d":27,"events":["private"]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer atlas.Close()
+
+	state, err := fetchState(context.Background(), newAPIClient(), config{atlasBase: atlas.URL, atlasToken: atlasToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Now != 4 || state.Attacks7d != 27 || state.Decoys["ssh"] != 19 || len(state.Decoys) != 1 {
+		t.Fatalf("unexpected projected state: %+v", state)
+	}
+
+	for _, test := range []struct {
+		name     string
+		password string
+		user     string
+		gotPass  string
+		wantCode int
+	}{
+		{name: "password disabled", password: "", wantCode: http.StatusOK},
+		{name: "correct password", password: bridgePassword, user: "bridge", gotPass: bridgePassword, wantCode: http.StatusOK},
+		{name: "wrong password", password: bridgePassword, user: "bridge", gotPass: "incorrect-password", wantCode: http.StatusUnauthorized},
+		{name: "ATLAS token cannot authenticate to Bridge", password: bridgePassword, user: "bridge", gotPass: atlasToken, wantCode: http.StatusUnauthorized},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			heartbeat := time.Now().UTC().Truncate(time.Second)
+			c := &cache{state: state, ready: true, status: "connected", lastSuccessfulPoll: heartbeat}
+			server := httptest.NewServer(newHTTPHandler(config{bridgePassword: test.password}, c))
+			defer server.Close()
+			req, err := http.NewRequest(http.MethodGet, server.URL+"/api/v1/state", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.user != "" {
+				req.SetBasicAuth(test.user, test.gotPass)
+			}
+			resp, err := server.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != test.wantCode {
+				t.Fatalf("GET state status = %d, want %d", resp.StatusCode, test.wantCode)
+			}
+			if resp.StatusCode == http.StatusOK {
+				var payload map[string]any
+				if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+					t.Fatal(err)
+				}
+				if _, found := payload["feed"]; found {
+					t.Fatal("upstream private fields leaked to Home Assistant")
+				}
+				if payload["attacks_7d"] != float64(27) {
+					t.Fatalf("unexpected Home Assistant projection: %+v", payload)
+				}
+				statusRequest, err := http.NewRequest(http.MethodGet, server.URL+"/api/v1/status", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if test.user != "" {
+					statusRequest.SetBasicAuth(test.user, test.gotPass)
+				}
+				statusResp, err := server.Client().Do(statusRequest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer statusResp.Body.Close()
+				var status statusResponse
+				if err := json.NewDecoder(statusResp.Body).Decode(&status); err != nil {
+					t.Fatal(err)
+				}
+				if status.Status != "connected" || status.LastSuccessfulPoll != heartbeat.Format(time.RFC3339) {
+					t.Fatalf("unexpected Home Assistant heartbeat status: %+v", status)
+				}
+			}
+		})
+	}
+}
+
+func TestATLASTokenRejectionProducesVisibleBridgeWarning(t *testing.T) {
+	rejectToken := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rejectToken {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("content-type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/timelapse") {
+			_, _ = w.Write([]byte(`{"attacks_7d":3}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"now":0,"seconds":1,"bans":0,"ai":0,"community":1,"stages":[0,0,0],"decoys":{}}`))
+	}))
+	defer server.Close()
+
+	cfg := config{
+		atlasBase: server.URL,
+		atlasToken: "scoped-atlas-read-token-which-is-long-enough",
+	}
+	c := &cache{}
+	client := newAPIClient()
+	refreshCache(context.Background(), client, cfg, c)
+	c.RLock()
+	firstHeartbeat := c.lastSuccessfulPoll
+	c.RUnlock()
+	if firstHeartbeat.IsZero() {
+		t.Fatal("successful ATLAS poll did not update heartbeat")
+	}
+	rejectToken = true
+	refreshCache(context.Background(), client, cfg, c)
+	c.RLock()
+	gotStatus, gotHeartbeat := c.status, c.lastSuccessfulPoll
+	c.RUnlock()
+	if gotStatus != "token_rejected" {
+		t.Fatalf("status after rejected token = %q, want token_rejected", gotStatus)
+	}
+	if !gotHeartbeat.Equal(firstHeartbeat) {
+		t.Fatal("failed poll changed the last successful heartbeat")
+	}
+
+	api := httptest.NewServer(newHTTPHandler(config{}, c))
+	defer api.Close()
+	resp, err := api.Client().Get(api.URL + "/api/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var status statusResponse
+	if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != "token_rejected" || !strings.Contains(status.Message, "atlas-ice token new") {
+		t.Fatalf("unexpected user-facing ATLAS token warning: %+v", status)
+	}
+	if status.LastSuccessfulPoll != firstHeartbeat.UTC().Format(time.RFC3339) {
+		t.Fatalf("status endpoint lost previous heartbeat: %+v", status)
 	}
 }
 

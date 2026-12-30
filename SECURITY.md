@@ -10,7 +10,7 @@ If private vulnerability reporting is unavailable, contact the repository owner 
 
 This policy covers the Bridge service, the Home Assistant integration, the installer, and this repository's workflows. ATLAS//ICE itself is maintained separately; report an upstream ATLAS//ICE issue to [canardu1/atlas-ice](https://github.com/canardu1/atlas-ice).
 
-The Bridge is designed for a trusted local network. It uses a dedicated read-only ATLAS token, a separate Bridge token, loopback polling on the ATLAS host, and a numeric field allowlist. It does not make an HTTP LAN endpoint encrypted by itself; use a trusted network or a TLS reverse proxy where LAN traffic is not trusted.
+The Bridge is designed for a trusted local network. It uses a dedicated read-only ATLAS token, loopback polling on the ATLAS host, and a numeric field allowlist. Home Assistant access can use a separate user-chosen Basic Auth password; leaving it empty disables authentication for local-network clients. The HTTP LAN endpoint is not encrypted by itself, so use a trusted network or a TLS reverse proxy where LAN traffic is not trusted.
 
 ## Supported versions
 

@@ -3,23 +3,34 @@
     "step": {
       "user": {
         "title": "Connect to ATLAS//ICE//BRIDGE",
-        "description": "Enter the bridge address and its local read token.",
-        "data": { "host": "Host", "port": "Port", "token": "Bridge token" }
+        "description": "Enter the bridge address and the optional password you chose during Bridge setup. Leave it empty if password protection is disabled.",
+        "data": { "host": "Host", "port": "Port", "password": "Bridge password (optional)" }
       },
       "credentials": {
         "title": "Connect to ATLAS//ICE//BRIDGE",
-        "description": "A bridge was found at {host}. Enter its local read token.",
-        "data": { "token": "Bridge token" }
+        "description": "A bridge was found at {host}. Enter the optional password you chose during Bridge setup. Leave it empty if password protection is disabled.",
+        "data": { "password": "Bridge password (optional)" }
+      },
+      "reconfigure": {
+        "title": "Update Bridge password",
+        "description": "Enter the new password configured on the Bridge host. Leave it empty only if password authentication is disabled on the Bridge.",
+        "data": { "password": "New Bridge password (optional)" }
+      },
+      "reauth_confirm": {
+        "title": "Bridge password rejected",
+        "description": "Enter the password currently configured on the Bridge host. Leave it empty if password authentication has been disabled.",
+        "data": { "password": "Bridge password (optional)" }
       }
     },
     "abort": {
       "already_configured": "This bridge is already configured.",
-      "invalid_discovered_host": "Discovery returned an address outside the local network."
+      "invalid_discovered_host": "Discovery returned an address outside the local network.",
+      "reconfigure_successful": "Bridge password updated.",
+      "reauth_successful": "Bridge password updated."
     },
     "error": {
       "invalid_host": "Enter a loopback, private or link-local IP address.",
-      "token_too_short": "Use a token with at least 32 characters."
+      "password_too_short": "Use at least 16 characters, or leave password protection disabled."
     }
   }
 }
-

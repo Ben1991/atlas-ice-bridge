@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -20,7 +21,10 @@ STATIC_SENSORS = {
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities([BridgeSensor(coordinator, entry, key) for key in STATIC_SENSORS])
+    async_add_entities(
+        [BridgeSensor(coordinator, entry, key) for key in STATIC_SENSORS]
+        + [BridgeStatusSensor(coordinator, entry), BridgeHeartbeatSensor(coordinator, entry)]
+    )
     known_decoys = set()
 
     def add_decoy_sensors():
@@ -49,6 +53,10 @@ class BridgeSensor(CoordinatorEntity, SensorEntity):
             return self.coordinator.data.get("stages", [0, 0, 0])[index]
         return self.coordinator.data.get(self.key)
 
+    @property
+    def available(self):
+        return super().available and self.coordinator.data.get("api_status") == "connected"
+
 
 class DecoyHitSensor(CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True
@@ -63,5 +71,52 @@ class DecoyHitSensor(CoordinatorEntity, SensorEntity):
 
     @property
     def native_value(self):
+        if self.coordinator.data.get("api_status") != "connected":
+            return None
         return self.coordinator.data.get("decoys", {}).get(self.decoy, 0)
+
+    @property
+    def available(self):
+        return super().available and self.coordinator.data.get("api_status") == "connected"
+
+
+class BridgeStatusSensor(CoordinatorEntity, SensorEntity):
+    _attr_has_entity_name = True
+    _attr_name = "ATLAS API status"
+    _attr_icon = "mdi:lan-connect"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["Checking", "Connected", "Token rejected", "Unavailable"]
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_api_status"
+
+    @property
+    def native_value(self):
+        return {
+            "checking": "Checking",
+            "connected": "Connected",
+            "token_rejected": "Token rejected",
+            "unavailable": "Unavailable",
+        }.get(self.coordinator.data.get("api_status"), "Unavailable")
+
+    @property
+    def extra_state_attributes(self):
+        return {"message": self.coordinator.data.get("api_message", "")}
+
+
+class BridgeHeartbeatSensor(CoordinatorEntity, SensorEntity):
+    _attr_has_entity_name = True
+    _attr_name = "Last successful ATLAS poll"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:heart-pulse"
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_last_successful_poll"
+
+    @property
+    def native_value(self):
+        timestamp = self.coordinator.data.get("last_successful_poll", "")
+        return dt_util.parse_datetime(timestamp) if timestamp else None
 

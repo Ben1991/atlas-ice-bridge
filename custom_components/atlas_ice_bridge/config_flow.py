@@ -6,11 +6,11 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST
-from .const import CONF_PORT, CONF_TOKEN, DOMAIN
+from .const import CONF_PASSWORD, CONF_PORT, DOMAIN
 
 
 class AtlasBridgeFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    VERSION = 1
+    VERSION = 2
 
     async def async_step_zeroconf(self, discovery_info):
         try:
@@ -45,30 +45,30 @@ class AtlasBridgeFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         {
                             vol.Required(CONF_HOST): str,
                             vol.Required(CONF_PORT, default=8091): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
-                            vol.Required(CONF_TOKEN): str,
+                            vol.Optional(CONF_PASSWORD, default=""): str,
                         }
                     ),
                     errors=errors,
                 )
             self._discovered_port = int(user_input[CONF_PORT])
-            if len(user_input[CONF_TOKEN]) < 32:
+            password = user_input.get(CONF_PASSWORD, "")
+            if password and len(password) < 16:
                 return self.async_show_form(
                     step_id="user",
                     data_schema=vol.Schema(
                         {
                             vol.Required(CONF_HOST): str,
                             vol.Required(CONF_PORT, default=8091): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
-                            vol.Required(CONF_TOKEN): str,
+                            vol.Optional(CONF_PASSWORD, default=""): str,
                         }
                     ),
-                    errors={CONF_TOKEN: "token_too_short"},
+                    errors={CONF_PASSWORD: "password_too_short"},
                 )
             await self.async_set_unique_id(f"{self._discovered_host}:{self._discovered_port}")
             self._abort_if_unique_id_configured()
-            self._token = user_input[CONF_TOKEN]
             return self.async_create_entry(
                 title=f"ATLAS//ICE//BRIDGE ({self._discovered_host})",
-                data={"host": self._discovered_host, "port": self._discovered_port, "token": self._token},
+                data={"host": self._discovered_host, "port": self._discovered_port, CONF_PASSWORD: password},
             )
         return self.async_show_form(
             step_id="user",
@@ -76,7 +76,7 @@ class AtlasBridgeFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 {
                     vol.Required(CONF_HOST): str,
                     vol.Required(CONF_PORT, default=8091): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
-                    vol.Required(CONF_TOKEN): str,
+                    vol.Optional(CONF_PASSWORD, default=""): str,
                 }
             ),
             errors=errors,
@@ -84,11 +84,12 @@ class AtlasBridgeFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_credentials(self, user_input=None):
         if user_input is not None:
-            if len(user_input[CONF_TOKEN]) < 32:
+            password = user_input.get(CONF_PASSWORD, "")
+            if password and len(password) < 16:
                 return self.async_show_form(
                     step_id="credentials",
-                    data_schema=vol.Schema({vol.Required(CONF_TOKEN): str}),
-                    errors={CONF_TOKEN: "token_too_short"},
+                    data_schema=vol.Schema({vol.Optional(CONF_PASSWORD, default=""): str}),
+                    errors={CONF_PASSWORD: "password_too_short"},
                     description_placeholders={"host": self._discovered_host},
                 )
             return self.async_create_entry(
@@ -96,13 +97,56 @@ class AtlasBridgeFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 data={
                     "host": self._discovered_host,
                     "port": self._discovered_port,
-                    "token": user_input[CONF_TOKEN],
+                    CONF_PASSWORD: password,
                 },
             )
         return self.async_show_form(
             step_id="credentials",
-            data_schema=vol.Schema({vol.Required(CONF_TOKEN): str}),
+            data_schema=vol.Schema({vol.Optional(CONF_PASSWORD, default=""): str}),
             description_placeholders={"host": self._discovered_host},
+        )
+
+    async def async_step_reconfigure(self, user_input=None):
+        entry = self._get_reconfigure_entry()
+        if user_input is not None:
+            password = user_input.get(CONF_PASSWORD, "")
+            if password and len(password) < 16:
+                return self.async_show_form(
+                    step_id="reconfigure",
+                    data_schema=vol.Schema({vol.Optional(CONF_PASSWORD, default=""): str}),
+                    errors={CONF_PASSWORD: "password_too_short"},
+                )
+            return self.async_update_reload_and_abort(
+                entry,
+                data_updates={CONF_PASSWORD: password},
+                reason="reconfigure_successful",
+            )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=vol.Schema({vol.Optional(CONF_PASSWORD, default=""): str}),
+        )
+
+    async def async_step_reauth(self, user_input=None):
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input=None):
+        entry = self._get_reauth_entry()
+        if user_input is not None:
+            password = user_input.get(CONF_PASSWORD, "")
+            if password and len(password) < 16:
+                return self.async_show_form(
+                    step_id="reauth_confirm",
+                    data_schema=vol.Schema({vol.Optional(CONF_PASSWORD, default=""): str}),
+                    errors={CONF_PASSWORD: "password_too_short"},
+                )
+            return self.async_update_reload_and_abort(
+                entry,
+                data_updates={CONF_PASSWORD: password},
+                reason="reauth_successful",
+            )
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema({vol.Optional(CONF_PASSWORD, default=""): str}),
         )
 
 

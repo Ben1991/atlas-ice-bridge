@@ -23,7 +23,7 @@ import (
 )
 
 type config struct {
-	atlasBase, atlasToken, bridgeToken, listen string
+	atlasBase, atlasToken, bridgePassword, listen string
 	interval                                   time.Duration
 }
 
@@ -41,8 +41,20 @@ type safeState struct {
 
 type cache struct {
 	sync.RWMutex
-	state safeState
-	ready bool
+	state              safeState
+	ready              bool
+	status             string
+	lastSuccessfulPoll  time.Time
+}
+
+type upstreamStatusError struct{ status int }
+
+func (e *upstreamStatusError) Error() string { return fmt.Sprintf("upstream returned HTTP %d", e.status) }
+
+type statusResponse struct {
+	Status            string `json:"status"`
+	Message           string `json:"message"`
+	LastSuccessfulPoll string `json:"last_successful_poll"`
 }
 
 const (
@@ -62,20 +74,56 @@ func main() {
 	c := &cache{}
 	go poll(ctx, cfg, c)
 
-	server, err := zeroconf.Register("ATLAS//ICE//BRIDGE", "_atlas-ice-bridge._tcp", "local.", port(cfg.listen), []string{"version=0.1.0", "api=/api/v1/state"}, nil)
+	server, err := zeroconf.Register("ATLAS//ICE//BRIDGE", "_atlas-ice-bridge._tcp", "local.", port(cfg.listen), []string{"version=0.2.0", "api=/api/v1/state"}, nil)
 	if err != nil {
 		log.Printf("mDNS advertisement unavailable: %v", err)
 	} else {
 		defer server.Shutdown()
 	}
 
+	serverHTTP := &http.Server{
+		Addr:              cfg.listen,
+		Handler:           newHTTPHandler(cfg, c),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+	}
+	log.Printf("ATLAS//ICE//BRIDGE listening on %s", cfg.listen)
+	if err := serverHTTP.ListenAndServe(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func newHTTPHandler(cfg config, c *cache) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("content-type", "text/plain; charset=utf-8")
 		w.Write([]byte("ok\n"))
 	})
+	mux.HandleFunc("GET /api/v1/status", func(w http.ResponseWriter, r *http.Request) {
+		if !authorized(r, cfg.bridgePassword) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		c.RLock()
+		status := c.status
+		if status == "" {
+			status = "checking"
+		}
+		lastSuccessfulPoll := ""
+		if !c.lastSuccessfulPoll.IsZero() {
+			lastSuccessfulPoll = c.lastSuccessfulPoll.UTC().Format(time.RFC3339)
+		}
+		c.RUnlock()
+		w.Header().Set("content-type", "application/json")
+		w.Header().Set("cache-control", "no-store")
+		_ = json.NewEncoder(w).Encode(statusResponse{
+			Status: status, Message: statusMessage(status), LastSuccessfulPoll: lastSuccessfulPoll,
+		})
+	})
 	mux.HandleFunc("GET /api/v1/state", func(w http.ResponseWriter, r *http.Request) {
-		if !authorized(r, cfg.bridgeToken) {
+		if !authorized(r, cfg.bridgePassword) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -92,18 +140,7 @@ func main() {
 		_ = json.NewEncoder(w).Encode(state)
 	})
 
-	serverHTTP := &http.Server{
-		Addr:              cfg.listen,
-		Handler:           privateLANOnly(mux),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       30 * time.Second,
-	}
-	log.Printf("ATLAS//ICE//BRIDGE listening on %s", cfg.listen)
-	if err := serverHTTP.ListenAndServe(); err != nil {
-		log.Fatal(err)
-	}
+	return privateLANOnly(mux)
 }
 
 func loadConfig() (config, error) {
@@ -113,9 +150,16 @@ func loadConfig() (config, error) {
 	if err != nil || interval < 5*time.Second || interval > 5*time.Minute {
 		return config{}, errors.New("POLL_INTERVAL must be between 5s and 5m")
 	}
-	cfg := config{atlasBase: base, atlasToken: os.Getenv("ATLAS_READ_ONLY_TOKEN"), bridgeToken: os.Getenv("BRIDGE_TOKEN"), listen: listen, interval: interval}
-	if len(cfg.atlasToken) < 32 || len(cfg.bridgeToken) < 32 {
-		return config{}, errors.New("ATLAS_READ_ONLY_TOKEN and BRIDGE_TOKEN must each contain at least 32 characters")
+	bridgePassword := os.Getenv("BRIDGE_PASSWORD")
+	if _, configured := os.LookupEnv("BRIDGE_PASSWORD"); !configured {
+		bridgePassword = os.Getenv("BRIDGE_TOKEN")
+	}
+	cfg := config{atlasBase: base, atlasToken: os.Getenv("ATLAS_READ_ONLY_TOKEN"), bridgePassword: bridgePassword, listen: listen, interval: interval}
+	if len(cfg.atlasToken) < 32 {
+		return config{}, errors.New("ATLAS_READ_ONLY_TOKEN must contain at least 32 characters")
+	}
+	if cfg.bridgePassword != "" && (len(cfg.bridgePassword) < 16 || len(cfg.bridgePassword) > 256 || strings.ContainsAny(cfg.bridgePassword, "\r\n\x00")) {
+		return config{}, errors.New("BRIDGE_PASSWORD must be empty or contain 16-256 characters without line breaks")
 	}
 	_, portText, err := net.SplitHostPort(listen)
 	if err != nil {
@@ -143,20 +187,7 @@ func loadConfig() (config, error) {
 
 func poll(ctx context.Context, cfg config, c *cache) {
 	client := newAPIClient()
-	refresh := func() {
-		state, err := fetchState(ctx, client, cfg)
-		if err != nil {
-			log.Printf("upstream poll failed: %v", err)
-			c.Lock()
-			c.ready = false
-			c.Unlock()
-			return
-		}
-		c.Lock()
-		c.state, c.ready = state, true
-		c.Unlock()
-	}
-	refresh()
+	refreshCache(ctx, client, cfg, c)
 	ticker := time.NewTicker(cfg.interval)
 	defer ticker.Stop()
 	for {
@@ -164,8 +195,46 @@ func poll(ctx context.Context, cfg config, c *cache) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			refresh()
+			refreshCache(ctx, client, cfg, c)
 		}
+	}
+}
+
+func refreshCache(ctx context.Context, client *http.Client, cfg config, c *cache) {
+	state, err := fetchState(ctx, client, cfg)
+	if err != nil {
+		log.Printf("upstream poll failed: %v", err)
+		c.Lock()
+		c.ready = false
+		c.status = statusForError(err)
+		c.Unlock()
+		return
+	}
+	c.Lock()
+	c.state, c.ready = state, true
+	c.status = "connected"
+	c.lastSuccessfulPoll = time.Now().UTC()
+	c.Unlock()
+}
+
+func statusForError(err error) string {
+	var statusErr *upstreamStatusError
+	if errors.As(err, &statusErr) && statusErr.status == http.StatusUnauthorized {
+		return "token_rejected"
+	}
+	return "unavailable"
+}
+
+func statusMessage(status string) string {
+	switch status {
+	case "connected":
+		return "ATLAS//ICE API is reachable."
+	case "token_rejected":
+		return "ATLAS//ICE rejected the read-only token. Create a replacement with `sudo atlas-ice token new` and update the Bridge."
+	case "checking":
+		return "Waiting for the first ATLAS//ICE API poll."
+	default:
+		return "ATLAS//ICE is unavailable or returned invalid API data. Check the Bridge service logs."
 	}
 }
 
@@ -269,7 +338,7 @@ func fetchJSON(ctx context.Context, client *http.Client, url, token string) (map
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s returned %s", url, resp.Status)
+		return nil, &upstreamStatusError{status: resp.StatusCode}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
@@ -293,12 +362,15 @@ func fetchJSON(ctx context.Context, client *http.Client, url, token string) (map
 	return doc, nil
 }
 
-func authorized(r *http.Request, token string) bool {
-	scheme, got, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(got) != got {
+func authorized(r *http.Request, password string) bool {
+	if password == "" {
+		return true
+	}
+	user, got, ok := r.BasicAuth()
+	if !ok || user != "bridge" || len(got) != len(password) {
 		return false
 	}
-	return len(got) == len(token) && subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
+	return subtle.ConstantTimeCompare([]byte(got), []byte(password)) == 1
 }
 
 func privateLANOnly(next http.Handler) http.Handler {
