@@ -44,7 +44,12 @@ fi
 [[ "${ID:-}" == ubuntu ]] || die "This installer is designed for Ubuntu with systemd. Detected: ${PRETTY_NAME:-unknown}."
 
 tmp_dir="$(mktemp -d)"
-cleanup() { rm -rf -- "$tmp_dir"; }
+cleanup() {
+  if declare -F cleanup_bridge_build >/dev/null 2>&1; then
+    cleanup_bridge_build
+  fi
+  rm -rf -- "$tmp_dir"
+}
 trap cleanup EXIT
 trap 'printf "ERROR: installer failed at line %s. Check the message above.\n" "$LINENO" >&2' ERR
 
@@ -83,7 +88,10 @@ if [[ -z "$repository_dir" ]]; then
   git clone --quiet --depth 1 "https://github.com/${REPOSITORY}.git" "$repository_dir"
 fi
 
-install_missing_packages curl:curl tar:tar sha256sum:coreutils openssl:openssl
+install_missing_packages curl:curl openssl:openssl
+
+# shellcheck source=scripts/build-bridge.sh
+source "$repository_dir/scripts/build-bridge.sh"
 
 read_existing_value() {
   local wanted="$1" line found=""
@@ -275,8 +283,14 @@ if [[ -n "$go_bin" ]]; then
   fi
 fi
 
+if [[ "$go_ok" == true ]]; then
+  printf 'Download estimate: only uncached Go modules remain, usually a few MB; the existing Go installation will be used.\n'
+else
+  printf 'Download estimate: about 70-75 MB for a fresh install without Go (64-67 MB for Go, plus source and modules). Missing Ubuntu packages add more.\n'
+fi
+
 if [[ "$go_ok" != true ]]; then
-  install_missing_packages curl:curl tar:tar sha256sum:coreutils
+  install_missing_packages tar:tar sha256sum:coreutils
   case "$(uname -m)" in
     x86_64) go_arch="amd64"; go_sha="174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91" ;;
     aarch64) go_arch="arm64"; go_sha="6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb" ;;
@@ -284,7 +298,7 @@ if [[ "$go_ok" != true ]]; then
     *) die "No verified Go toolchain is configured for $(uname -m). Install Go 1.26 or newer, then rerun the installer." ;;
   esac
   go_archive="go${GO_VERSION}.linux-${go_arch}.tar.gz"
-  printf '\nInstalling the pinned Go %s toolchain for %s...\n' "$GO_VERSION" "$go_arch"
+  printf '\nInstalling the pinned Go %s toolchain for %s (official archive: about 64-67 MB)...\n' "$GO_VERSION" "$go_arch"
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --output "$tmp_dir/$go_archive" "https://go.dev/dl/$go_archive"
   printf '%s  %s\n' "$go_sha" "$tmp_dir/$go_archive" | sha256sum --check --status || die "Go archive checksum did not match. Nothing was installed."
   mkdir "$tmp_dir/go"
@@ -299,7 +313,8 @@ if [[ "$go_ok" != true ]]; then
 fi
 
 printf '\nBuilding ATLAS//ICE//BRIDGE...\n'
-"$go_bin" -C "$repository_dir" build -trimpath -ldflags='-s -w' -o "$tmp_dir/atlas-ice-bridge" ./cmd/bridge
+printf 'Go downloads any missing modules, then compiles with one worker to keep memory use low. On a small Raspberry Pi, budget roughly 2-10 minutes for the first build; hardware, swap and network speed can change this.\n'
+build_bridge_binary "$go_bin" "$repository_dir" "$tmp_dir/atlas-ice-bridge" "$tmp_dir/go-build.log" || die "Go build failed. The compiler output is shown above."
 
 if ! getent passwd "$SERVICE_USER" >/dev/null; then
   useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
@@ -333,5 +348,6 @@ else
 fi
 printf '\nRestrict TCP %s in the host firewall to Home Assistant and trusted operator devices.\n' "$bridge_port"
 printf 'Check service logs with: sudo journalctl -u %s -n 50 --no-pager\n' "$SERVICE_NAME"
+
 
 
