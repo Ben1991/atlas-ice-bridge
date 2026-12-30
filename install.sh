@@ -188,6 +188,7 @@ atlas_token="${ATLAS_READ_ONLY_TOKEN:-$atlas_token_default}"
 ask_secret atlas_token "ATLAS read-only token from ATLAS//ICE" "$atlas_token"
 while [[ -z "$atlas_token" ]]; do
   printf 'WARNING: No ATLAS read-only token was entered. The API check was not sent.\n' >&2
+  [[ "$yes_mode" != true ]] || die "A token is required with --yes. Set ATLAS_READ_ONLY_TOKEN or configure it interactively."
   ask_secret atlas_token "ATLAS read-only token from ATLAS//ICE" "$atlas_token"
 done
 [[ "$atlas_token" =~ ^[A-Za-z0-9._~+/=-]{32,4096}$ ]] || die "Enter the scoped ATLAS read-only token (32-4096 safe token characters). Do not use the dashboard password."
