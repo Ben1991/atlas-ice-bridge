@@ -265,8 +265,8 @@ else
       printf '\n' >/dev/tty
       [[ "$retry_token" != q && "$retry_token" != Q ]] || die "Bridge setup stopped."
       if [[ -z "$retry_token" ]]; then
-        printf 'WARNING: No token was entered. The previous token will not be retried; enter a token or q to cancel.\n' >&2
-        continue
+        printf 'WARNING: No replacement token was entered. The current token will be checked again.\n' >&2
+        break
       fi
       [[ "$retry_token" =~ ^[A-Za-z0-9._~+/=-]{32,4096}$ ]] || {
         printf 'That value does not look like a scoped ATLAS read-only token.\n' >&2
