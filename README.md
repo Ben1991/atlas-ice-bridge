@@ -12,7 +12,7 @@ Runs beside ATLAS//ICE and carries a small, read-only view to Home Assistant.
 [![License](https://img.shields.io/badge/license-MIT-2dff7a?style=for-the-badge&labelColor=05050b)](LICENSE)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support_development-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white&labelColor=05050b)](https://ko-fi.com/bema1991)
 
-**[Telemetry](#what-home-assistant-gets)** | **[Install](#install-the-bridge-on-the-atlasice-host)** | **[Home Assistant](#add-the-home-assistant-integration)** | **[API](#local-api)** | **[Security](#security-notes)** | **[Checks](#checks-and-api-verification)**
+**[Telemetry](#what-home-assistant-gets)** | **[Install](#install-the-bridge-on-the-atlasice-host)** | **[Home Assistant](#add-the-home-assistant-integration)** | **[API](#local-api)** | **[Security](SECURITY.md)** | **[Contribute](CONTRIBUTING.md)**
 
 </div>
 
@@ -122,29 +122,34 @@ The Bridge's own `BRIDGE_TOKEN` is a different secret. Home Assistant stores tha
 
 ## Install the Bridge on the ATLAS//ICE host
 
-Install Go 1.26 or newer, then build the service. Run the Bridge as a system service on the same Ubuntu host as ATLAS//ICE. It polls ATLAS over `127.0.0.1`, so the upstream dashboard does not need to be exposed to the LAN. Home Assistant can run on another device in the same trusted network; the Bridge publishes only its scoped local API on port `8091`.
+Run the installer from the ATLAS//ICE Ubuntu host:
 
 ```bash
 git clone https://github.com/Ben1991/atlas-ice-bridge.git
 cd atlas-ice-bridge
-go build -o atlas-ice-bridge ./cmd/bridge
-sudo install -m 0755 atlas-ice-bridge /usr/local/bin/atlas-ice-bridge
+sudo ./install.sh
 ```
 
-Create `/etc/atlas-ice-bridge.env` with a read-only ATLAS token and a separate Bridge token. Use long random values and keep the file readable only by root:
+The installer asks for the ATLAS URL (default `http://127.0.0.1:8090`), the ATLAS read-only token and a listen port (default `8091`). The token prompt is hidden. It never accepts the dashboard password. The installer generates a different Bridge token, writes both tokens to the root-only `/etc/atlas-ice-bridge.env`, creates the restricted service account, installs the systemd unit and starts it. At the end it prints the Bridge token once; paste that into the Home Assistant setup flow.
+
+Go 1.26 or newer is required. If it is missing or too old, the script downloads Go 1.27.5 from `go.dev` for amd64, arm64 or 32-bit ARM, checks the official SHA-256 checksum, and keeps that toolchain under `/opt/atlas-ice-bridge`. It does not replace a suitable Go installation. The script does not change firewall rules; allow the Bridge port only from Home Assistant and trusted operator devices.
+
+`ATLAS_READ_ONLY_TOKEN` must be generated and managed by ATLAS//ICE. The upstream token feature and the scoped endpoints are still pending in [ATLAS//ICE issue #152](https://github.com/canardu1/atlas-ice/issues/152). The installer requires that upstream token before it changes the host. Do not substitute the dashboard password.
+
+To update the Bridge, pull the repository changes and rerun `sudo ./install.sh`. Enter the current ATLAS read-only token again. A new Bridge token is generated on each run, so enter the newly printed token in Home Assistant after reinstalling.
+
+### Manual installation
+
+To install without the script, use Go 1.26 or newer and build the binary:
 
 ```bash
+go build -trimpath -ldflags='-s -w' -o atlas-ice-bridge ./cmd/bridge
+sudo install -m 0755 atlas-ice-bridge /usr/local/bin/atlas-ice-bridge
 sudo install -m 0600 /dev/null /etc/atlas-ice-bridge.env
 sudoedit /etc/atlas-ice-bridge.env
 ```
 
-`ATLAS_READ_ONLY_TOKEN` must be generated and managed by ATLAS//ICE. The upstream token feature and the scoped endpoints are still pending in [ATLAS//ICE issue #152](https://github.com/canardu1/atlas-ice/issues/152); do not substitute the dashboard password. Once ATLAS//ICE provides the token, copy it into this root-only file. Generate only the separate Bridge token locally:
-
-```bash
-openssl rand -hex 32
-```
-
-Copy that Bridge token into the Home Assistant setup flow when prompted. Tokens shorter than 32 characters are rejected at startup and in the Home Assistant setup flow. Until the upstream token is available, the Bridge will fail its ATLAS poll and return `503` from its state endpoint; it will not fall back to dashboard credentials.
+Generate a Bridge token with `openssl rand -hex 32`. Paste the ATLAS read-only token provided by ATLAS//ICE and the generated Bridge token into the environment file. Both tokens must be at least 32 characters.
 
 ```ini
 ATLAS_URL=http://127.0.0.1:8090
@@ -210,7 +215,7 @@ If the Bridge is not discovered, add **ATLAS//ICE//BRIDGE** from **Settings > De
 
 ## Checks and API verification
 
-CI runs the Go unit/integration suite with the race detector, `go vet`, a build, Home Assistant Python syntax checks and JSON parsing. The Security workflow runs CodeQL and `govulncheck`; Dependabot checks Go modules and GitHub Actions for updates, and dependency review runs on pull requests.
+CI runs the Go unit/integration suite with the race detector, `go vet`, a build, `bash -n install.sh`, Home Assistant Python syntax checks and JSON parsing. The Security workflow runs separate Go and Python CodeQL analyses plus `govulncheck`; Dependabot checks Go modules and GitHub Actions for updates, and dependency review runs on pull requests.
 
 Run the local checks with:
 
@@ -218,6 +223,7 @@ Run the local checks with:
 go test -race ./...
 go vet ./...
 go build ./...
+bash -n install.sh
 python -m compileall -q custom_components
 ```
 
@@ -228,4 +234,6 @@ After ATLAS//ICE ships the scoped token and Bridge endpoints, run `ATLAS_READ_ON
 The Home Assistant discovery flow and local Bridge API are in place. End-to-end ATLAS polling depends on the scoped read-only token being added to ATLAS//ICE. This repository intentionally does not fall back to the dashboard password. The project is separate from ATLAS//ICE so it can have its own implementation, releases and Home Assistant compatibility cycle; the upstream project is [canardu1/atlas-ice](https://github.com/canardu1/atlas-ice).
 
 If ATLAS//ICE//BRIDGE is useful to you, you can support its development on [Ko-fi](https://ko-fi.com/bema1991). Thank you for helping keep independent local tools maintained.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change, [SECURITY.md](SECURITY.md) for private vulnerability reporting, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the project's contribution expectations.
 
