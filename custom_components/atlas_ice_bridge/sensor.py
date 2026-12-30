@@ -53,6 +53,10 @@ class BridgeSensor(CoordinatorEntity, SensorEntity):
             return self.coordinator.data.get("stages", [0, 0, 0])[index]
         return self.coordinator.data.get(self.key)
 
+    @property
+    def available(self):
+        return super().available and self.coordinator.data.get("api_status") == "connected"
+
 
 class DecoyHitSensor(CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True
@@ -70,6 +74,10 @@ class DecoyHitSensor(CoordinatorEntity, SensorEntity):
         if self.coordinator.data.get("api_status") != "connected":
             return None
         return self.coordinator.data.get("decoys", {}).get(self.decoy, 0)
+
+    @property
+    def available(self):
+        return super().available and self.coordinator.data.get("api_status") == "connected"
 
 
 class BridgeStatusSensor(CoordinatorEntity, SensorEntity):
