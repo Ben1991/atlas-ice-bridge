@@ -46,7 +46,11 @@ Entities update from one shared poll every 15 seconds. Home Assistant records nu
 
 ### Overview dashboard
 
-The integration creates sensors and a device; it does not create a Lovelace dashboard automatically. Dashboards are managed separately in Home Assistant. The repository includes a ready-to-use overview using only built-in Home Assistant cards: [examples/atlas_ice_bridge_dashboard.yaml](examples/atlas_ice_bridge_dashboard.yaml).
+The integration creates a native **ATLAS//ICE//BRIDGE device page** and sensors. It does not create a Lovelace dashboard automatically: dashboards are managed separately in Home Assistant. The integration page under **Settings > Devices & services > Integrations** is Home Assistant's fixed service-information page; it cannot be customized into a sensor overview. The actual device page is available under **Settings > Devices & services > Devices**.
+
+The native device page groups the Bridge's telemetry sensors under one device and puts **ATLAS API status** and **Last successful ATLAS poll** in the diagnostic section. It also shows the Bridge manufacturer and model. The integration is read-only, so it has no control buttons. After updating the integration, restart Home Assistant once so it can register the device and attach the existing entities to it.
+
+For a separate at-a-glance dashboard, the repository includes a ready-to-use Lovelace view using only built-in Home Assistant cards: [examples/atlas_ice_bridge_dashboard.yaml](examples/atlas_ice_bridge_dashboard.yaml).
 
 To add it from the Home Assistant UI:
 
@@ -57,6 +61,8 @@ To add it from the Home Assistant UI:
 5. If any card says an entity was not found, open **Settings > Devices & services > Entities**, search for the entity by its displayed name, and replace the example entity ID in the dashboard YAML with the ID shown on your instance.
 
 The view groups the live counters into tiles, graphs activity and stage totals over 24 hours, lists the sensors, and keeps the ATLAS API status and last successful poll together under **Verbindung & Diagnose**. It also shows an in-dashboard message when ATLAS rejects its token or reports itself unavailable, and when Home Assistant cannot reach the Bridge.
+
+To open the native device page, go to **Settings > Devices & services > Devices**, select **ATLAS//ICE//BRIDGE**, and open the device. Its **Sensors** and **Diagnostics** sections provide the same core data as the separate dashboard without replacing the integration's service-information page.
 
 The dashboard file uses the default entity IDs created from the integration's device and sensor names. Home Assistant can generate a different prefix if the device was renamed. The two decoy rows in the example use the `galah` and `pulsar` IDs; remove or change those rows if your ATLAS setup reports other decoys. You can also add any additional decoy hit sensor from the entity picker after loading the base dashboard.
 
