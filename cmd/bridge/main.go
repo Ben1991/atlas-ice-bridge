@@ -150,7 +150,11 @@ func loadConfig() (config, error) {
 	if err != nil || interval < 5*time.Second || interval > 5*time.Minute {
 		return config{}, errors.New("POLL_INTERVAL must be between 5s and 5m")
 	}
-	cfg := config{atlasBase: base, atlasToken: os.Getenv("ATLAS_READ_ONLY_TOKEN"), bridgePassword: os.Getenv("BRIDGE_PASSWORD"), listen: listen, interval: interval}
+	bridgePassword := os.Getenv("BRIDGE_PASSWORD")
+	if _, configured := os.LookupEnv("BRIDGE_PASSWORD"); !configured {
+		bridgePassword = os.Getenv("BRIDGE_TOKEN")
+	}
+	cfg := config{atlasBase: base, atlasToken: os.Getenv("ATLAS_READ_ONLY_TOKEN"), bridgePassword: bridgePassword, listen: listen, interval: interval}
 	if len(cfg.atlasToken) < 32 {
 		return config{}, errors.New("ATLAS_READ_ONLY_TOKEN must contain at least 32 characters")
 	}
