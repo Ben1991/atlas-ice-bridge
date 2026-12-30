@@ -53,13 +53,21 @@ jobs:
               printf '%s' '{"attacks_7d":7}'
               ;;
             */api/v1/state)
-              printf '%s' '{"updated_at":"2026-12-30T00:00:00Z","now":1,"seconds":2,"bans":3,"ai":4,"community":5,"stages":[1,2,3],"decoys":{"ssh":6},"attacks_7d":7}'
+              if [[ "${MOCK_FORBIDDEN_FIELD:-false}" == true ]]; then
+                printf '%s' '{"updated_at":"2026-12-30T00:00:00Z","now":1,"seconds":2,"bans":3,"ai":4,"community":5,"stages":[1,2,3],"decoys":{"ssh":6},"attacks_7d":7,"feed":[]}'
+              else
+                printf '%s' '{"updated_at":"2026-12-30T00:00:00Z","now":1,"seconds":2,"bans":3,"ai":4,"community":5,"stages":[1,2,3],"decoys":{"ssh":6},"attacks_7d":7}'
+              fi
               ;;
             *) printf 'unexpected URL: %s\n' "$url" >&2; exit 2 ;;
           esac
           MOCK_CURL
           chmod +x "$mock_bin/curl"
           PATH="$mock_bin:$PATH" ATLAS_READ_ONLY_TOKEN=test-token bash scripts/check-live-api.sh
+          if PATH="$mock_bin:$PATH" ATLAS_READ_ONLY_TOKEN=test-token MOCK_FORBIDDEN_FIELD=true bash scripts/check-live-api.sh; then
+            echo "The live API checker accepted a forbidden response field." >&2
+            exit 1
+          fi
 
       - name: Check latest ATLAS//ICE release API compatibility
         continue-on-error: true
