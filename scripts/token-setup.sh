@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Token setup shared by the installer and its mocked shell tests.
 
+show_token_prompt() {
+  printf '%s' "$1" >/dev/tty
+}
+
 read_token_choice() {
   local variable_name="$1"
   IFS= read -r "$variable_name" </dev/tty
@@ -17,9 +21,9 @@ configure_atlas_token() {
       printf 'A stored ATLAS token was found. Generating a new one will replace it and stop the old token from working.\n'
     fi
     if [[ "$generate_default" == true ]]; then
-      printf 'Generate a token now with atlas-ice token new? [Y/n]: ' >/dev/tty
+      show_token_prompt 'Generate a token now with atlas-ice token new? [Y/n]: '
     else
-      printf 'Generate and replace the stored token now with atlas-ice token new? [y/N]: ' >/dev/tty
+      show_token_prompt 'Generate and replace the stored token now with atlas-ice token new? [y/N]: '
     fi
     read_token_choice generate_answer || die 'Could not read the token setup choice.'
     if [[ "$generate_default" == true && -z "$generate_answer" ]]; then
