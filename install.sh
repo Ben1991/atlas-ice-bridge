@@ -185,21 +185,24 @@ fi
 
 atlas_token_default="$(read_existing_value ATLAS_READ_ONLY_TOKEN)"
 atlas_token="${ATLAS_READ_ONLY_TOKEN:-$atlas_token_default}"
-ask_secret atlas_token "ATLAS read-only token from ATLAS//ICE" "$atlas_token"
-[[ "$atlas_token" =~ ^[A-Za-z0-9._~+/=-]{32,4096}$ ]] || die "Enter the scoped ATLAS read-only token (32-4096 safe token characters). Do not use the dashboard password."
-
+# shellcheck source=scripts/token-setup.sh
+source "$repository_dir/scripts/token-setup.sh"
+configure_atlas_token
 atlas_api_reachable() {
-  local endpoint status
+  local endpoint status index=0
   for endpoint in /api/bridge/v1/state /api/bridge/v1/timelapse; do
+    index=$((index + 1))
+    printf 'Checking ATLAS endpoint %s (%s/2)... ' "${endpoint##*/}" "$index"
     if status="$(curl --config - --silent --show-error --max-time 5 --output /dev/null --write-out '%{http_code}' 2>/dev/null <<EOF
 header = "Authorization: Bearer ${atlas_token}"
 header = "Accept: application/json"
 url = "${atlas_url%/}${endpoint}"
 EOF
     )"; then
-      :
+      printf 'HTTP %s\n' "$status"
     else
       status=000
+      printf 'connection failed (HTTP %s)\n' "$status"
     fi
     [[ "$status" == 200 ]] || return 1
   done
@@ -219,11 +222,15 @@ else
     if [[ "$yes_mode" == true ]]; then
       die "A successful ATLAS//ICE token check is required for a new installation. Correct the token/API and rerun install.sh."
     fi
-    printf 'Enter a replacement ATLAS read-only token (hidden), press Enter to retry, or type q to cancel: ' >/dev/tty
-    IFS= read -r -s retry_token </dev/tty || die "Could not read a replacement token."
-    printf '\n' >/dev/tty
-    [[ "$retry_token" != q && "$retry_token" != Q ]] || die "Bridge setup stopped."
-    if [[ -n "$retry_token" ]]; then
+    while true; do
+      printf 'Enter a replacement ATLAS read-only token (hidden), or type q to cancel: ' >/dev/tty
+      IFS= read -r -s retry_token </dev/tty || die "Could not read a replacement token."
+      printf '\n' >/dev/tty
+      [[ "$retry_token" != q && "$retry_token" != Q ]] || die "Bridge setup stopped."
+      if [[ -z "$retry_token" ]]; then
+        printf 'WARNING: No replacement token was entered. The current token will be checked again.\n' >&2
+        break
+      fi
       [[ "$retry_token" =~ ^[A-Za-z0-9._~+/=-]{32,4096}$ ]] || {
         printf 'That value does not look like a scoped ATLAS read-only token.\n' >&2
         unset retry_token
@@ -231,7 +238,8 @@ else
       }
       atlas_token="$retry_token"
       unset retry_token
-    fi
+      break
+    done
   done
   printf 'ATLAS//ICE read-only API connection verified.\n'
 fi
