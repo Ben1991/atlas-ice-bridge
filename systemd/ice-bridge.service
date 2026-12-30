@@ -8,7 +8,7 @@ Type=simple
 User=atlas-ice-bridge
 Group=atlas-ice-bridge
 EnvironmentFile=/etc/atlas-ice-bridge.env
-Environment=GOMEMLIMIT=48MiB
+Environment=GOMEMLIMIT=32MiB
 Environment=GOMAXPROCS=1
 ExecStart=/usr/local/bin/atlas-ice-bridge
 Restart=on-failure
@@ -35,4 +35,5 @@ UMask=0077
 
 [Install]
 WantedBy=multi-user.target
+
 
