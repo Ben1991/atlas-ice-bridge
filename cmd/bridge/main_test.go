@@ -135,6 +135,28 @@ func TestIntValueRejectsFractionalAndNegativeValues(t *testing.T) {
 	}
 }
 
+func TestLoadConfigRejectsInvalidAddressesAndPorts(t *testing.T) {
+	for name, test := range map[string]struct {
+		atlasURL string
+		listen   string
+	}{
+		"remote upstream": {atlasURL: "http://192.168.1.10:8090", listen: "0.0.0.0:8091"},
+		"upstream path":   {atlasURL: "http://127.0.0.1:8090/api", listen: "0.0.0.0:8091"},
+		"invalid port":    {atlasURL: "http://127.0.0.1:8090", listen: "0.0.0.0:not-a-port"},
+		"zero port":       {atlasURL: "http://127.0.0.1:8090", listen: "0.0.0.0:0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ATLAS_URL", test.atlasURL)
+			t.Setenv("BRIDGE_LISTEN", test.listen)
+			t.Setenv("ATLAS_READ_ONLY_TOKEN", "read-token-which-is-long-enough-for-tests")
+			t.Setenv("BRIDGE_TOKEN", "bridge-token-which-is-long-enough-for-tests")
+			if _, err := loadConfig(); err == nil {
+				t.Fatal("loadConfig unexpectedly accepted an invalid address or port")
+			}
+		})
+	}
+}
+
 func TestPrivateLANOnlyAllowsLinkLocal(t *testing.T) {
 	h := privateLANOnly(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/state", nil)
