@@ -9,6 +9,7 @@ Runs beside ATLAS//ICE and carries a small, read-only view to Home Assistant.
 
 [![Ubuntu](https://img.shields.io/badge/Ubuntu-same_host-ff2a5c?style=for-the-badge&labelColor=05050b)](#install-the-bridge-on-the-atlasice-host)
 [![Home Assistant](https://img.shields.io/badge/Home_Assistant-local_integration-00d9e8?style=for-the-badge&labelColor=05050b)](#add-the-home-assistant-integration)
+[![Resource budget](https://img.shields.io/badge/RAM_limit-64_MiB-2dff7a?style=for-the-badge&labelColor=05050b)](#resource-budget)
 [![License](https://img.shields.io/badge/license-MIT-2dff7a?style=for-the-badge&labelColor=05050b)](LICENSE)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support_development-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white&labelColor=05050b)](https://ko-fi.com/bema1991)
 
@@ -122,21 +123,33 @@ The Bridge's own `BRIDGE_TOKEN` is a different secret. Home Assistant stores tha
 
 ## Install the Bridge on the ATLAS//ICE host
 
-Run the installer from the ATLAS//ICE Ubuntu host:
+Run this on the same Ubuntu host as ATLAS//ICE. The one-line installer follows the ATLAS setup style and installs only missing system tools:
 
 ```bash
-git clone https://github.com/Ben1991/atlas-ice-bridge.git
-cd atlas-ice-bridge
-sudo ./install.sh
+curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/install.sh | sudo bash
 ```
 
-The installer asks for the ATLAS URL (default `http://127.0.0.1:8090`), the ATLAS read-only token and a listen port (default `8091`). The token prompt is hidden. It never accepts the dashboard password. The installer generates a different Bridge token, writes both tokens to the root-only `/etc/atlas-ice-bridge.env`, creates the restricted service account, installs the systemd unit and starts it. At the end it prints the Bridge token once; paste that into the Home Assistant setup flow.
+Press Enter to accept the shown defaults. The setup asks for the ATLAS URL (default `http://127.0.0.1:8090`), the ATLAS read-only token and the Bridge port (default `8091`). Both secrets are entered without echo. The installer builds locally, creates a restricted service account, writes both tokens to the root-only `/etc/atlas-ice-bridge.env`, installs `ice-bridge.service` and starts it. It generates a separate Bridge token and prints it once for the Home Assistant setup.
 
-Go 1.26 or newer is required. If it is missing or too old, the script downloads Go 1.27.5 from `go.dev` for amd64, arm64 or 32-bit ARM, checks the official SHA-256 checksum, and keeps that toolchain under `/opt/atlas-ice-bridge`. It does not replace a suitable Go installation. The script does not change firewall rules; allow the Bridge port only from Home Assistant and trusted operator devices.
+The installer checks for `git`, `curl`, `tar`, `sha256sum` and `openssl` and uses Ubuntu's `apt-get` only for tools that are missing. It needs no Docker, database or Python runtime. Go 1.26 or newer is required. If Go is missing or too old, the installer downloads pinned Go 1.27.5 for amd64, arm64 or 32-bit ARM, verifies its SHA-256 checksum and stores it under `/opt/atlas-ice-bridge`; a suitable existing Go installation is left alone. The installer does not change firewall rules. Allow the Bridge port only from Home Assistant and trusted operator devices.
 
-`ATLAS_READ_ONLY_TOKEN` must be generated and managed by ATLAS//ICE. The upstream token feature and the scoped endpoints are still pending in [ATLAS//ICE issue #152](https://github.com/canardu1/atlas-ice/issues/152). The installer requires that upstream token before it changes the host. Do not substitute the dashboard password.
+`ATLAS_READ_ONLY_TOKEN` must be generated and managed by ATLAS//ICE. The upstream token feature and scoped endpoints are still pending in [ATLAS//ICE issue #152](https://github.com/canardu1/atlas-ice/issues/152). Once released, create the token on the ATLAS host with `sudo atlas-ice token new`; ATLAS shows it once and stores only its hash. The feature is off by default, and this token opens only the two Bridge endpoints. Revoke it with `sudo atlas-ice token revoke`. The installer requires the token before it changes the host. Do not substitute the dashboard password.
 
-To update the Bridge, pull the repository changes and rerun `sudo ./install.sh`. Enter the current ATLAS read-only token again. A new Bridge token is generated on each run, so enter the newly printed token in Home Assistant after reinstalling.
+### Update or remove the Bridge
+
+Run the update command on the ATLAS host. It fetches the latest repository version and reruns the installer non-interactively, preserving the existing ATLAS token, Bridge token and port:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/update.sh | sudo bash
+```
+
+To remove only this Bridge, its service, binary and Bridge-specific Go toolchain:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/uninstall.sh | sudo bash
+```
+
+The uninstaller asks before removal. Add `--yes` to confirm non-interactively; add `--keep-config` to retain `/etc/atlas-ice-bridge.env`. It targets `ice-bridge.service` explicitly and does not remove other `atlas-ice-*` units, ATLAS files, firewall rules or shared packages.
 
 ### Manual installation
 
@@ -163,13 +176,27 @@ Create the restricted service account and start the systemd unit:
 
 ```bash
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin atlas-ice-bridge
-sudo install -m 0644 systemd/atlas-ice-bridge.service /etc/systemd/system/atlas-ice-bridge.service
+sudo install -m 0644 systemd/ice-bridge.service /etc/systemd/system/ice-bridge.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now atlas-ice-bridge
-sudo systemctl status atlas-ice-bridge
+sudo systemctl enable --now ice-bridge
+sudo systemctl status ice-bridge
 ```
 
-The unit runs as the dedicated `atlas-ice-bridge` user, has no shell, and uses systemd's filesystem and privilege restrictions. It is capped at 64 MiB of memory and 15% of one CPU, suitable for a small Ubuntu host such as a Raspberry Pi. For a first local run without systemd, export the same variables and run `go run ./cmd/bridge`.
+The unit runs as the dedicated `atlas-ice-bridge` user, has no shell, and uses systemd filesystem and privilege restrictions. See [Resource budget](#resource-budget) for its configured limits. For a first local run without systemd, export the same variables and run `go run ./cmd/bridge`.
+
+## Resource budget
+
+The Bridge is designed to fit alongside ATLAS//ICE on a small Ubuntu host. These are configured limits and workload bounds, not benchmark measurements:
+
+| Resource | Configured budget | What it covers |
+|---|---:|---|
+| Memory | 64 MiB hard systemd limit; Go runtime target 48 MiB | One Bridge process, its HTTP server, mDNS advertiser and small in-memory snapshot. |
+| CPU | 15% of one CPU; `GOMAXPROCS=1` | Polling and serving the small numeric state response. |
+| Processes/threads | 32 tasks maximum | The Bridge service cgroup. |
+| Upstream traffic | Two loopback GET requests every 15 seconds | State and seven-day timelapse; each response is limited to 1 MiB. |
+| Disk | No telemetry database or history files | State is held in memory; systemd logs are the only ongoing Bridge output. |
+
+Home Assistant stores its own sensor history. Actual CPU and memory use depend on the host and Go runtime and have not been benchmarked on every supported device.
 
 ## Add the Home Assistant integration
 

@@ -8,6 +8,8 @@ Type=simple
 User=atlas-ice-bridge
 Group=atlas-ice-bridge
 EnvironmentFile=/etc/atlas-ice-bridge.env
+Environment=GOMEMLIMIT=48MiB
+Environment=GOMAXPROCS=1
 ExecStart=/usr/local/bin/atlas-ice-bridge
 Restart=on-failure
 RestartSec=5s

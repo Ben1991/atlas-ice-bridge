@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 /.gopath/
 /.gomodcache/
+/.gocache/
 /bridge.exe
 /atlas-ice-bridge
 
