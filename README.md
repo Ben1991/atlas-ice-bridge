@@ -67,6 +67,8 @@ sudo install -m 0600 /dev/null /etc/atlas-ice-bridge.env
 sudoedit /etc/atlas-ice-bridge.env
 ```
 
+Generate two different secrets with `openssl rand -hex 32` and paste one into each token setting. Tokens shorter than 32 characters are rejected at startup and in the Home Assistant setup flow.
+
 ```ini
 ATLAS_URL=http://127.0.0.1:8090
 ATLAS_READ_ONLY_TOKEN=replace-with-atlas-read-only-token
@@ -120,6 +122,29 @@ If the Bridge is not discovered, add **ATLAS//ICE//BRIDGE** from **Settings  De
 - The LAN endpoint uses HTTP. The bearer token and counters are visible to anyone able to observe that local segment. Use a trusted LAN or put a TLS reverse proxy in front of the Bridge if the segment is not trusted.
 - A private-subnet check is not a firewall. Restrict TCP `8091` to Home Assistant and operator devices in the host firewall.
 - The Bridge allowlists only its numeric contract. New upstream fields are ignored by default.
+
+## Failure handling
+
+- A wrong upstream token, unavailable ATLAS process, non-JSON response, missing counter, invalid number or oversized response makes that poll fail. The Bridge does not keep serving an old snapshot as current; `/api/v1/state` returns `503` until an upstream poll succeeds again.
+- A wrong Home Assistant Bridge token returns `401`. A request from a public/non-local address returns `403` before any state is served.
+- The Home Assistant coordinator marks all sensors unavailable when the Bridge times out, rejects the token, or returns malformed or incomplete data. It retries on its normal polling interval.
+- If mDNS is blocked between VLANs, add the Bridge's private IP and port manually. Discovery never carries either token.
+- Logs include endpoint/status context for diagnosis, but never log either token or response bodies.
+
+## Checks and API verification
+
+CI runs the Go unit/integration suite with the race detector, `go vet`, a build, Home Assistant Python syntax checks and JSON parsing. The Security workflow runs CodeQL and `govulncheck`; Dependabot checks Go modules and GitHub Actions for updates, and dependency review runs on pull requests.
+
+Run the local checks with:
+
+```bash
+go test -race ./...
+go vet ./...
+go build ./...
+python -m compileall -q custom_components
+```
+
+After ATLAS//ICE ships the scoped token and Bridge endpoints, run `ATLAS_READ_ONLY_TOKEN=... scripts/check-live-api.sh` on the ATLAS host. That check validates both live responses and prints only a pass/fail summary; it does not print telemetry or the token. Until those upstream endpoints exist, live API verification cannot pass. Go's tests use a local mock server to verify the proposed contract, bearer authentication, field allowlisting, malformed responses, and LAN access checks.
 
 ## Project status
 
