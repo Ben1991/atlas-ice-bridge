@@ -294,7 +294,6 @@ if [[ -z "$go_bin" ]]; then
   go_archive="go${GO_VERSION}.linux-${go_arch}.tar.gz"
   printf '\nInstalling the pinned Go %s toolchain for %s (official archive: about 64-67 MB)...\n' "$GO_VERSION" "$go_arch"
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --output "$tmp_dir/$go_archive" "https://go.dev/dl/$go_archive"
-  printf '%s  %s\n' "$go_sha" "$tmp_dir/$go_archive" | sha256sum --check --status || die "Go archive checksum did not match. Nothing was installed."
   toolchain_dir="/opt/atlas-ice-bridge/toolchains/go${GO_VERSION}"
   go_bin="$(install_managed_go_archive "$tmp_dir/$go_archive" "$go_sha" "$toolchain_dir" "$tmp_dir/go-stage")" || die "Go archive checksum, extraction or startup validation failed. The existing managed toolchain was left unchanged."
 
