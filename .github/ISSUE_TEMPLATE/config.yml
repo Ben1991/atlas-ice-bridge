@@ -1,0 +1,9 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/Ben1991/atlas-ice-bridge/security/advisories/new
+    about: Do not post exploit details, credentials or private telemetry in a public issue.
+  - name: ATLAS//ICE upstream API and token
+    url: https://github.com/canardu1/atlas-ice/issues/152
+    about: Follow the upstream read-only token and API contract needed by the Bridge.
+
