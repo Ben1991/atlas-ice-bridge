@@ -46,6 +46,11 @@ jobs:
           grep -Eq '^Wants=.*atlas-ice\.service' systemd/ice-bridge.service
           grep -Fxq 'WantedBy=multi-user.target' systemd/ice-bridge.service
           grep -Fq 'systemctl enable "$SERVICE_NAME"' install.sh
+          grep -Fq 'atlas_service_reachable' install.sh
+          if grep -Fq 'ask_value atlas_url' install.sh; then
+            echo "Installer must detect the local ATLAS service instead of asking for its address." >&2
+            exit 1
+          fi
       - run: python -m compileall -q custom_components
       - run: python -c "import json, pathlib; [json.loads(p.read_text()) for p in pathlib.Path('custom_components').rglob('*.json')]"
 
