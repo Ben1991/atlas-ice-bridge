@@ -299,11 +299,11 @@ for candidate in "${go_candidates[@]}"; do
 done
 
 if [[ -n "$go_bin" ]]; then
-  printf 'Using existing Go %s at %s; skipping Go toolchain installation.\\n' "$go_version" "$go_bin"
-  printf 'Download estimate: only uncached Go modules remain, usually a few MB.\\n'
+  printf 'Using existing Go %s at %s; skipping Go toolchain installation.\n' "$go_version" "$go_bin"
+  printf 'Download estimate: only uncached Go modules remain, usually a few MB.\n'
 else
-  printf 'No working Go 1.26+ installation found in PATH or the Bridge toolchain directory.\\n'
-  printf 'Download estimate: about 70-75 MB for a fresh install without Go (64-67 MB for Go, plus source and modules). Missing Ubuntu packages add more.\\n'
+  printf 'No working Go 1.26+ installation found in PATH or the Bridge toolchain directory.\n'
+  printf 'Download estimate: about 70-75 MB for a fresh install without Go (64-67 MB for Go, plus source and modules). Missing Ubuntu packages add more.\n'
 fi
 
 if [[ -z "$go_bin" ]]; then
@@ -326,9 +326,9 @@ if [[ -z "$go_bin" ]]; then
   if [[ -e "$toolchain_dir" ]]; then
     if [[ -d "$toolchain_dir" ]] && go_is_compatible "$toolchain_dir/bin/go"; then
       go_bin="$toolchain_dir/bin/go"
-      printf 'A working managed Go toolchain is already present; keeping it.\\n'
+      printf 'A working managed Go toolchain is already present; keeping it.\n'
     else
-      printf 'Replacing the incomplete or unusable managed Go toolchain at %s.\\n' "$toolchain_dir"
+      printf 'Replacing the incomplete or unusable managed Go toolchain at %s.\n' "$toolchain_dir"
       rm -rf -- "$toolchain_dir"
     fi
   fi
