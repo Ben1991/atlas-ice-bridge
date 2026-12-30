@@ -168,7 +168,20 @@ Run the update command on the ATLAS host. It fetches the latest repository versi
 curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/update.sh | sudo bash
 ```
 
-For unattended updates, add `--yes` and keep the existing configuration. To set or clear the password without prompts, use `BRIDGE_PASSWORD='your-new-password'` to set it or `BRIDGE_DISABLE_PASSWORD=true` to clear it. A non-empty password must be 16-256 characters from letters, numbers, `. _ ~ + / = -`. Updates check the upstream once and warn if the stored ATLAS token is no longer accepted, but still complete. Rotate the ATLAS token with `sudo atlas-ice token new`, then paste it at the hidden ATLAS token prompt during the interactive Bridge update. Home Assistant's **ATLAS API status** entity will show **Token rejected** while the old token is unusable, and its heartbeat will retain the last successful poll time.
+For unattended updates that keep the existing configuration, run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/update.sh | sudo bash -s -- --yes
+```
+
+To set or clear the password without prompts, use the matching command:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/update.sh | sudo BRIDGE_PASSWORD='your-new-password' bash -s -- --yes
+curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/update.sh | sudo BRIDGE_DISABLE_PASSWORD=true bash -s -- --yes
+```
+
+A non-empty password must be 16-256 characters from letters, numbers, `. _ ~ + / = -`. Updates check the upstream once and warn if the stored ATLAS token is no longer accepted, but still complete. Rotate the ATLAS token with `sudo atlas-ice token new`, then paste it at the hidden ATLAS token prompt during the interactive Bridge update. Home Assistant's **ATLAS API status** entity will show **Token rejected** while the old token is unusable, and its heartbeat will retain the last successful poll time.
 
 To remove only this Bridge, its service, binary and Bridge-specific Go toolchain:
 
@@ -220,7 +233,7 @@ The Bridge is designed to fit alongside ATLAS//ICE on a small Ubuntu host. These
 | Memory | 64 MiB hard systemd limit; Go runtime target 48 MiB | One Bridge process, its HTTP server, mDNS advertiser and small in-memory snapshot. |
 | CPU | 15% of one CPU; `GOMAXPROCS=1` | Polling and serving the small numeric state response. |
 | Processes/threads | 32 tasks maximum | The Bridge service cgroup. |
-| Upstream traffic | Two loopback GET requests every 15 seconds | State and seven-day timelapse; each response is limited to 1 MiB. |
+| Network traffic | Two loopback GETs to ATLAS and two local GETs from Home Assistant every 15 seconds | ATLAS state and timelapse plus Bridge status and numeric state; each upstream response is limited to 1 MiB. |
 | Disk | No telemetry database or history files | State is held in memory; systemd logs are the only ongoing Bridge output. |
 
 Home Assistant stores its own sensor history. Actual CPU and memory use depend on the host and Go runtime and have not been benchmarked on every supported device.
@@ -275,7 +288,7 @@ The `status` values are `checking`, `connected`, `token_rejected` and `unavailab
 
 - A wrong upstream token, unavailable ATLAS process, non-JSON response, missing counter, invalid number or oversized response makes that poll fail. The Bridge does not keep serving an old snapshot as current; numeric sensors become unavailable. `/api/v1/status` remains available and marks a rejected upstream token as `token_rejected`, with the last successful heartbeat time retained.
 - A wrong Home Assistant password returns `401`. A request from a public/non-local address returns `403` before any state is served. If password authentication is disabled, local clients need no credentials.
-- The Home Assistant coordinator marks all sensors unavailable when the Bridge times out, rejects the password, or returns malformed or incomplete data. It retries on its normal polling interval.
+- If Home Assistant sends a wrong Bridge password, the integration starts its reauthentication flow. A Bridge timeout or malformed response makes the sensors unavailable until the next successful poll.
 - If mDNS is blocked between VLANs, add the Bridge's private IP and port manually. Discovery never carries either token.
 - Logs include endpoint/status context for diagnosis, but never log either token or response bodies.
 
