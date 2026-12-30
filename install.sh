@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 3245)
-Total output lines: 313
-
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
@@ -167,7 +164,32 @@ atlas_url="${ATLAS_URL:-${atlas_url_default:-http://127.0.0.1:8090}}"
 ask_value atlas_url "ATLAS URL on this host" "$atlas_url"
 [[ "$atlas_url" =~ ^http://(localhost|127\.0\.0\.1|\[::1\]):[0-9]{1,5}/?$ ]] || die "ATLAS URL must be a loopback HTTP address with an explicit port, such as http://127.0.0.1:8090."
 atlas_port="${atlas_url%/}"
-atlas_por…245 tokens truncated…if [[ "$update_mode" == true ]]; then
+atlas_port="${atlas_port##*:}"
+(( 10#$atlas_port >= 1 && 10#$atlas_port <= 65535 )) || die "ATLAS URL port must be between 1 and 65535."
+
+atlas_token_default="$(read_existing_value ATLAS_READ_ONLY_TOKEN)"
+atlas_token="${ATLAS_READ_ONLY_TOKEN:-$atlas_token_default}"
+ask_secret atlas_token "ATLAS read-only token from ATLAS//ICE" "$atlas_token"
+[[ "$atlas_token" =~ ^[A-Za-z0-9._~+/=-]{32,4096}$ ]] || die "Enter the scoped ATLAS read-only token (32-4096 safe token characters). Do not use the dashboard password."
+
+atlas_api_reachable() {
+  local endpoint status
+  for endpoint in /api/bridge/v1/state /api/bridge/v1/timelapse; do
+    if status="$(curl --config - --silent --show-error --max-time 5 --output /dev/null --write-out '%{http_code}' 2>/dev/null <<EOF
+header = "Authorization: Bearer ${atlas_token}"
+header = "Accept: application/json"
+url = "${atlas_url%/}${endpoint}"
+EOF
+    )"; then
+      :
+    else
+      status=000
+    fi
+    [[ "$status" == 200 ]] || return 1
+  done
+}
+
+if [[ "$update_mode" == true ]]; then
   if ! atlas_api_reachable; then
     printf 'WARNING: ATLAS//ICE did not accept the stored read-only token during this update.\n' >&2
     printf 'The update will continue; Home Assistant will show the ATLAS API status and last successful poll.\n' >&2
