@@ -1,0 +1,38 @@
+[Unit]
+Description=ATLAS//ICE//BRIDGE local Home Assistant bridge
+After=network-online.target atlas-ice.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=atlas-ice-bridge
+Group=atlas-ice-bridge
+EnvironmentFile=/etc/atlas-ice-bridge.env
+Environment=GOMEMLIMIT=48MiB
+Environment=GOMAXPROCS=1
+ExecStart=/usr/local/bin/atlas-ice-bridge
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+MemoryMax=64M
+CPUQuota=15%
+TasksMax=32
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+
