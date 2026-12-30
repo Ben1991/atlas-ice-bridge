@@ -1,0 +1,18 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to ATLAS//ICE//BRIDGE",
+        "description": "Enter the bridge address and its local read token.",
+        "data": { "host": "Host", "port": "Port", "token": "Bridge token" }
+      },
+      "credentials": {
+        "title": "Connect to ATLAS//ICE//BRIDGE",
+        "description": "A bridge was found at {host}. Enter its local read token.",
+        "data": { "token": "Bridge token" }
+      }
+    },
+    "abort": { "already_configured": "This bridge is already configured." }
+  }
+}
+
