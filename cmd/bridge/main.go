@@ -44,7 +44,7 @@ type upstreamState struct {
 	Bans      *int           `json:"bans"`
 	AI        *int           `json:"ai"`
 	Community *int           `json:"community"`
-	Stages    []int          `json:"stages"`
+	Stages    []*int         `json:"stages"`
 	Decoys    map[string]any `json:"decoys"`
 }
 
@@ -288,7 +288,7 @@ func fetchState(ctx context.Context, client *http.Client, cfg config) (safeState
 		return safeState{}, errors.New("state response has no three-stage counter array")
 	}
 	for i, value := range upstream.Stages {
-		if value < 0 {
+		if value == nil || *value < 0 {
 			return safeState{}, fmt.Errorf("state response has an invalid stages[%d] counter", i)
 		}
 	}
@@ -306,7 +306,7 @@ func fetchState(ctx context.Context, client *http.Client, cfg config) (safeState
 		AI:        *upstream.AI,
 		Community: *upstream.Community,
 		Decoys:    make(map[string]int, len(upstream.Decoys)),
-		Stages:    [3]int{upstream.Stages[0], upstream.Stages[1], upstream.Stages[2]},
+		Stages:    [3]int{*upstream.Stages[0], *upstream.Stages[1], *upstream.Stages[2]},
 	}
 	for id, item := range upstream.Decoys {
 		if counts, ok := item.(map[string]any); ok {

@@ -1,7 +1,7 @@
 [Unit]
 Description=ATLAS//ICE//BRIDGE local Home Assistant bridge
 After=network-online.target atlas-ice.service
-Wants=network-online.target
+Wants=network-online.target atlas-ice.service
 
 [Service]
 Type=simple

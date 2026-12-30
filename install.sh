@@ -161,11 +161,27 @@ printf 'A small local service on the same Ubuntu host as ATLAS//ICE.\n\n'
 
 atlas_url_default="$(read_existing_value ATLAS_URL)"
 atlas_url="${ATLAS_URL:-${atlas_url_default:-http://127.0.0.1:8090}}"
-ask_value atlas_url "ATLAS URL on this host" "$atlas_url"
 [[ "$atlas_url" =~ ^http://(localhost|127\.0\.0\.1|\[::1\]):[0-9]{1,5}/?$ ]] || die "ATLAS URL must be a loopback HTTP address with an explicit port, such as http://127.0.0.1:8090."
 atlas_port="${atlas_url%/}"
 atlas_port="${atlas_port##*:}"
 (( 10#$atlas_port >= 1 && 10#$atlas_port <= 65535 )) || die "ATLAS URL port must be between 1 and 65535."
+
+atlas_service_reachable() {
+  local status
+  if status="$(curl --silent --max-time 3 --output /dev/null --write-out '%{http_code}' "${atlas_url%/}/" 2>/dev/null)"; then
+    [[ "$status" =~ ^[1-5][0-9]{2}$ ]]
+  else
+    return 1
+  fi
+}
+
+if atlas_service_reachable; then
+  printf 'Detected a local ATLAS//ICE service at %s.\n' "${atlas_url%/}"
+elif [[ "$update_mode" == true ]]; then
+  printf 'WARNING: No local ATLAS//ICE service answered at %s; the update will continue.\n' "${atlas_url%/}" >&2
+else
+  die "No local ATLAS//ICE service answered at ${atlas_url%/}. Start ATLAS//ICE on this host, then rerun the installer."
+fi
 
 atlas_token_default="$(read_existing_value ATLAS_READ_ONLY_TOKEN)"
 atlas_token="${ATLAS_READ_ONLY_TOKEN:-$atlas_token_default}"

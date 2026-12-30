@@ -69,6 +69,9 @@ func TestFetchStateRejectsUnauthorizedAndMalformedUpstreamResponses(t *testing.T
 		"missing fields": func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte(`{"now":0}`))
 		},
+		"null stage counter": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"now":0,"seconds":0,"bans":0,"ai":0,"community":0,"stages":[1,null,3],"decoys":{}}`))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(handler)
