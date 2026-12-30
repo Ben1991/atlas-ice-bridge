@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -25,7 +26,7 @@ func TestFetchStateUsesScopedBearerAndDropsUnapprovedFields(t *testing.T) {
 				"now": 4, "seconds": 31.5, "bans": 12, "ai": 2, "community": 8,
 				"stages": []int{1, 2, 3},
 				"decoys": map[string]any{"ssh": map[string]any{"hits": 19, "ip": "must-not-pass"}, "mazePages": 500},
-				"feed": []any{"must-not-pass"},
+				"feed":   []any{"must-not-pass"},
 			})
 		case "/api/bridge/v1/timelapse":
 			sawTimelapse = true
@@ -37,7 +38,7 @@ func TestFetchStateUsesScopedBearerAndDropsUnapprovedFields(t *testing.T) {
 	defer server.Close()
 
 	state, err := fetchState(context.Background(), server.Client(), config{
-		atlasBase: server.URL,
+		atlasBase:  server.URL,
 		atlasToken: "read-token-which-is-long-enough-for-tests",
 	})
 	if err != nil {
@@ -56,8 +57,12 @@ func TestFetchStateUsesScopedBearerAndDropsUnapprovedFields(t *testing.T) {
 
 func TestFetchStateRejectsUnauthorizedAndMalformedUpstreamResponses(t *testing.T) {
 	for name, handler := range map[string]http.HandlerFunc{
-		"unauthorized": func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no", http.StatusUnauthorized) },
-		"bad json":    func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{")) },
+		"unauthorized":  func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no", http.StatusUnauthorized) },
+		"bad json":      func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{")) },
+		"trailing json": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"now":0} {"unexpected":true}`)) },
+		"oversized body": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"now":0}` + strings.Repeat(" ", (1<<20)+1)))
+		},
 		"missing fields": func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte(`{"now":0}`))
 		},
@@ -66,7 +71,7 @@ func TestFetchStateRejectsUnauthorizedAndMalformedUpstreamResponses(t *testing.T
 			server := httptest.NewServer(handler)
 			defer server.Close()
 			_, err := fetchState(context.Background(), server.Client(), config{
-				atlasBase: server.URL,
+				atlasBase:  server.URL,
 				atlasToken: "read-token-which-is-long-enough-for-tests",
 			})
 			if err == nil {
@@ -78,9 +83,9 @@ func TestFetchStateRejectsUnauthorizedAndMalformedUpstreamResponses(t *testing.T
 
 func TestBridgeAuthorization(t *testing.T) {
 	for _, test := range []struct {
-		name string
+		name   string
 		header string
-		want bool
+		want   bool
 	}{
 		{"valid", "Bearer a-bridge-token-that-is-long-enough", true},
 		{"wrong token", "Bearer wrong", false},
@@ -102,7 +107,7 @@ func TestPrivateLANOnly(t *testing.T) {
 	h := privateLANOnly(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	for _, test := range []struct {
 		remote string
-		want int
+		want   int
 	}{
 		{"127.0.0.1:1234", http.StatusNoContent},
 		{"192.168.1.25:1234", http.StatusNoContent},
