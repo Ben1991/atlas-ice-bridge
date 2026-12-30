@@ -215,7 +215,8 @@ unset atlas_token bridge_token
 
 install -o root -g root -m 0644 "$repository_dir/systemd/ice-bridge.service" "/etc/systemd/system/${SERVICE_NAME}.service"
 systemctl daemon-reload
-systemctl enable --now "$SERVICE_NAME"
+systemctl enable "$SERVICE_NAME"
+systemctl restart "$SERVICE_NAME"
 
 printf '\nATLAS//ICE//BRIDGE is installed on TCP %s.\n' "$bridge_port"
 if [[ "$new_bridge_token" == true ]]; then
