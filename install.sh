@@ -44,16 +44,9 @@ fi
 [[ "${ID:-}" == ubuntu ]] || die "This installer is designed for Ubuntu with systemd. Detected: ${PRETTY_NAME:-unknown}."
 
 tmp_dir="$(mktemp -d)"
-build_progress_pid=""
-build_pid=""
 cleanup() {
-  if [[ -n "$build_pid" ]]; then
-    kill "$build_pid" >/dev/null 2>&1 || true
-    wait "$build_pid" >/dev/null 2>&1 || true
-  fi
-  if [[ -n "$build_progress_pid" ]]; then
-    kill "$build_progress_pid" >/dev/null 2>&1 || true
-    wait "$build_progress_pid" >/dev/null 2>&1 || true
+  if declare -F cleanup_bridge_build >/dev/null 2>&1; then
+    cleanup_bridge_build
   fi
   rm -rf -- "$tmp_dir"
 }
@@ -96,6 +89,9 @@ if [[ -z "$repository_dir" ]]; then
 fi
 
 install_missing_packages curl:curl openssl:openssl
+
+# shellcheck source=scripts/build-bridge.sh
+source "$repository_dir/scripts/build-bridge.sh"
 
 read_existing_value() {
   local wanted="$1" line found=""
@@ -287,6 +283,12 @@ if [[ -n "$go_bin" ]]; then
   fi
 fi
 
+if [[ "$go_ok" == true ]]; then
+  printf 'Download estimate: only uncached Go modules remain, usually a few MB; the existing Go installation will be used.\n'
+else
+  printf 'Download estimate: about 70-75 MB for a fresh install without Go (64-67 MB for Go, plus source and modules). Missing Ubuntu packages add more.\n'
+fi
+
 if [[ "$go_ok" != true ]]; then
   install_missing_packages tar:tar sha256sum:coreutils
   case "$(uname -m)" in
@@ -311,46 +313,8 @@ if [[ "$go_ok" != true ]]; then
 fi
 
 printf '\nBuilding ATLAS//ICE//BRIDGE...\n'
-printf '\nBuilding ATLAS//ICE//BRIDGE...\n'
 printf 'Go downloads any missing modules, then compiles with one worker to keep memory use low. On a small Raspberry Pi, budget roughly 2-10 minutes for the first build; hardware, swap and network speed can change this.\n'
-build_log="$tmp_dir/go-build.log"
-GOMAXPROCS=2 "$go_bin" -C "$repository_dir" build -p=1 -trimpath -ldflags='-s -w' -o "$tmp_dir/atlas-ice-bridge" ./cmd/bridge >"$build_log" 2>&1 &
-build_pid=$!
-if [[ -t 1 ]]; then
-  (
-    build_started="$SECONDS"
-    while kill -0 "$build_pid" >/dev/null 2>&1; do
-      elapsed=$((SECONDS - build_started))
-      printf '\rPreparing Bridge... %02d:%02d elapsed' "$((elapsed / 60))" "$((elapsed % 60))"
-      sleep 1
-    done
-    printf '\r'
-  ) &
-  build_progress_pid=$!
-fi
-if wait "$build_pid"; then
-  build_pid=""
-  if [[ -n "$build_progress_pid" ]]; then
-    kill "$build_progress_pid" >/dev/null 2>&1 || true
-    wait "$build_progress_pid" >/dev/null 2>&1 || true
-    build_progress_pid=""
-    printf '\rBuild complete.                                      \n'
-  else
-    cat "$build_log"
-    printf 'Build complete.\n'
-  fi
-else
-  build_status=$?
-  build_pid=""
-  if [[ -n "$build_progress_pid" ]]; then
-    kill "$build_progress_pid" >/dev/null 2>&1 || true
-    wait "$build_progress_pid" >/dev/null 2>&1 || true
-    build_progress_pid=""
-    printf '\n'
-  fi
-  cat "$build_log" >&2
-  die "Go build failed with exit status $build_status. The full compiler output is shown above."
-fi
+build_bridge_binary "$go_bin" "$repository_dir" "$tmp_dir/atlas-ice-bridge" "$tmp_dir/go-build.log" || die "Go build failed. The compiler output is shown above."
 
 if ! getent passwd "$SERVICE_USER" >/dev/null; then
   useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
@@ -384,5 +348,6 @@ else
 fi
 printf '\nRestrict TCP %s in the host firewall to Home Assistant and trusted operator devices.\n' "$bridge_port"
 printf 'Check service logs with: sudo journalctl -u %s -n 50 --no-pager\n' "$SERVICE_NAME"
+
 
 
