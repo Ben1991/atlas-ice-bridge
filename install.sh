@@ -92,6 +92,7 @@ install_missing_packages curl:curl openssl:openssl
 
 # shellcheck source=scripts/build-bridge.sh
 source "$repository_dir/scripts/build-bridge.sh"
+source "$repository_dir/scripts/go-toolchain.sh"
 
 read_existing_value() {
   local wanted="$1" line found=""
@@ -270,26 +271,19 @@ if [[ -n "$bridge_password" ]]; then
   [[ "$bridge_password" =~ ^[A-Za-z0-9._~+/=-]{16,256}$ ]] || die "Use a 16-256 character password containing only letters, numbers, . _ ~ + / = or -. Use '-' at the password prompt to disable authentication."
 fi
 
-go_bin="$(command -v go || true)"
-go_ok=false
+managed_go="/opt/atlas-ice-bridge/toolchains/go${GO_VERSION}/bin/go"
+go_bin="$(find_compatible_go "$managed_go" || true)"
+go_version=""
 if [[ -n "$go_bin" ]]; then
-  go_version="$("$go_bin" version 2>/dev/null | awk '{print $3}' | sed 's/^go//')"
-  if [[ "$go_version" =~ ^([0-9]+)\.([0-9]+) ]]; then
-    go_major="${BASH_REMATCH[1]}"
-    go_minor="${BASH_REMATCH[2]}"
-    if (( go_major > 1 || (go_major == 1 && go_minor >= 26) )); then
-      go_ok=true
-    fi
-  fi
-fi
-
-if [[ "$go_ok" == true ]]; then
-  printf 'Download estimate: only uncached Go modules remain, usually a few MB; the existing Go installation will be used.\n'
+  go_version="$("$go_bin" version | awk '{print $3}' | sed 's/^go//')"
+  printf 'Using existing Go %s at %s; skipping Go toolchain installation.\n' "$go_version" "$go_bin"
+  printf 'Download estimate: only uncached Go modules remain, usually a few MB.\n'
 else
+  printf 'No working Go 1.26+ installation found in PATH or the Bridge toolchain directory.\n'
   printf 'Download estimate: about 70-75 MB for a fresh install without Go (64-67 MB for Go, plus source and modules). Missing Ubuntu packages add more.\n'
 fi
 
-if [[ "$go_ok" != true ]]; then
+if [[ -z "$go_bin" ]]; then
   install_missing_packages tar:tar sha256sum:coreutils
   case "$(uname -m)" in
     x86_64) go_arch="amd64"; go_sha="174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91" ;;
@@ -300,16 +294,9 @@ if [[ "$go_ok" != true ]]; then
   go_archive="go${GO_VERSION}.linux-${go_arch}.tar.gz"
   printf '\nInstalling the pinned Go %s toolchain for %s (official archive: about 64-67 MB)...\n' "$GO_VERSION" "$go_arch"
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --output "$tmp_dir/$go_archive" "https://go.dev/dl/$go_archive"
-  printf '%s  %s\n' "$go_sha" "$tmp_dir/$go_archive" | sha256sum --check --status || die "Go archive checksum did not match. Nothing was installed."
-  mkdir "$tmp_dir/go"
-  tar -xzf "$tmp_dir/$go_archive" -C "$tmp_dir/go" --strip-components=1
   toolchain_dir="/opt/atlas-ice-bridge/toolchains/go${GO_VERSION}"
-  if [[ ! -x "$toolchain_dir/bin/go" ]]; then
-    [[ ! -e "$toolchain_dir" ]] || die "Incomplete toolchain directory already exists: $toolchain_dir"
-    install -d -m 0755 "$(dirname -- "$toolchain_dir")"
-    mv -- "$tmp_dir/go" "$toolchain_dir"
-  fi
-  go_bin="$toolchain_dir/bin/go"
+  go_bin="$(install_managed_go_archive "$tmp_dir/$go_archive" "$go_sha" "$toolchain_dir" "$tmp_dir/go-stage")" || die "Go archive checksum, extraction or startup validation failed. The existing managed toolchain was left unchanged."
+
 fi
 
 printf '\nBuilding ATLAS//ICE//BRIDGE...\n'

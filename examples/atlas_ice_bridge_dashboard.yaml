@@ -1,0 +1,128 @@
+views:
+  - title: Übersicht
+    path: atlas-ice
+    icon: mdi:shield-eye
+    cards:
+      - type: markdown
+        content: |
+          # ATLAS//ICE
+          Lokale Telemetrie und Systemstatus der Bridge. Werte aktualisieren sich etwa alle 15 Sekunden.
+
+      - type: grid
+        title: Live-Übersicht
+        columns: 2
+        square: false
+        cards:
+          - type: tile
+            entity: sensor.atlas_ice_bridge_open_tarpit_connections
+            name: Aktive Tarpit-Verbindungen
+            icon: mdi:lan-pending
+            color: amber
+          - type: tile
+            entity: sensor.atlas_ice_bridge_attacks_in_the_last_7_days
+            name: Angriffe · 7 Tage
+            icon: mdi:chart-timeline-variant
+            color: cyan
+          - type: tile
+            entity: sensor.atlas_ice_bridge_bans
+            name: Gesperrte IPs
+            icon: mdi:shield-lock
+            color: pink
+          - type: tile
+            entity: sensor.atlas_ice_bridge_ai_shell_sessions
+            name: AI-Shell-Sitzungen
+            icon: mdi:console
+            color: deep-purple
+          - type: tile
+            entity: sensor.atlas_ice_bridge_community_addresses
+            name: Community-Adressen
+            icon: mdi:account-group
+            color: teal
+
+      - type: history-graph
+        title: Aktivität und Stufen · letzte 24 Stunden
+        hours_to_show: 24
+        entities:
+          - entity: sensor.atlas_ice_bridge_attacks_in_the_last_7_days
+            name: Angriffe · 7 Tage
+          - entity: sensor.atlas_ice_bridge_bans
+            name: Sperren gesamt
+          - entity: sensor.atlas_ice_bridge_tarpit_stage_events
+            name: Tarpit-Stufe
+          - entity: sensor.atlas_ice_bridge_decoy_and_shell_stage_events
+            name: Decoy-/Shell-Stufe
+          - entity: sensor.atlas_ice_bridge_ban_stage_events
+            name: Ban-Stufe
+
+      - type: entities
+        title: Sensoren
+        show_header_toggle: false
+        entities:
+          - entity: sensor.atlas_ice_bridge_open_tarpit_connections
+            name: Aktive Tarpit-Verbindungen
+          - entity: sensor.atlas_ice_bridge_attacker_time_in_traps
+            name: Zeit in Fallen
+          - entity: sensor.atlas_ice_bridge_bans
+            name: Sperren gesamt
+          - entity: sensor.atlas_ice_bridge_ai_shell_sessions
+            name: AI-Shell-Sitzungen
+          - entity: sensor.atlas_ice_bridge_community_addresses
+            name: Community-Adressen
+          - entity: sensor.atlas_ice_bridge_tarpit_stage_events
+            name: Tarpit-Stufe
+          - entity: sensor.atlas_ice_bridge_decoy_and_shell_stage_events
+            name: Decoy-/Shell-Stufe
+          - entity: sensor.atlas_ice_bridge_ban_stage_events
+            name: Ban-Stufe
+          - entity: sensor.atlas_ice_bridge_attacks_in_the_last_7_days
+            name: Angriffe · 7 Tage
+          - entity: sensor.atlas_ice_bridge_galah_hits
+            name: Galah-Treffer
+          - entity: sensor.atlas_ice_bridge_pulsar_hits
+            name: Pulsar-Treffer
+
+      - type: entities
+        title: Verbindung & Diagnose
+        show_header_toggle: false
+        entities:
+          - entity: sensor.atlas_ice_bridge_atlas_api_status
+            name: ATLAS-API-Status
+          - entity: sensor.atlas_ice_bridge_last_successful_atlas_poll
+            name: Letzter erfolgreicher Poll
+
+      - type: conditional
+        conditions:
+          - entity: sensor.atlas_ice_bridge_atlas_api_status
+            state: Token rejected
+        card:
+          type: markdown
+          title: ATLAS-Token abgelehnt
+          content: >-
+            ATLAS akzeptiert den Read-only-Token nicht mehr. Auf dem ATLAS-Host
+            mit `sudo atlas-ice token new` einen neuen Token erzeugen und den
+            Bridge-Dienst interaktiv aktualisieren. Danach die Verbindung erneut
+            prüfen.
+
+      - type: conditional
+        conditions:
+          - entity: sensor.atlas_ice_bridge_atlas_api_status
+            state: Unavailable
+        card:
+          type: markdown
+          title: ATLAS nicht erreichbar
+          content: >-
+            Die Bridge kann ATLAS derzeit nicht erfolgreich abfragen. Prüfe den
+            ATLAS-Dienst, den Read-only-Token und die Logs des Dienstes
+            `ice-bridge` auf dem Host.
+
+      - type: conditional
+        conditions:
+          - entity: sensor.atlas_ice_bridge_atlas_api_status
+            state: unavailable
+        card:
+          type: markdown
+          title: Bridge nicht erreichbar
+          content: >-
+            Home Assistant kann die Bridge nicht abfragen. Prüfe, ob
+            `ice-bridge` läuft, ob die IP-Adresse und Port 8091 stimmen und ob
+            eine Firewall die Verbindung blockiert.
