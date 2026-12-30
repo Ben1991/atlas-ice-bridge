@@ -235,5 +235,5 @@ The Home Assistant discovery flow and local Bridge API are in place. End-to-end 
 
 If ATLAS//ICE//BRIDGE is useful to you, you can support its development on [Ko-fi](https://ko-fi.com/bema1991). Thank you for helping keep independent local tools maintained.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change, [SECURITY.md](SECURITY.md) for private vulnerability reporting, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the project's contribution expectations.
+See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change, [SECURITY.md](SECURITY.md) for private vulnerability reporting, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for contribution expectations, and [docs/REPOSITORY_RULES.md](docs/REPOSITORY_RULES.md) for the recommended GitHub protection settings.
 
