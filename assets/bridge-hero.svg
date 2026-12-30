@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">ATLAS//ICE//BRIDGE</title>
+  <desc id="desc">A local read-only telemetry bridge from an ATLAS//ICE Ubuntu host to Home Assistant.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07131c"/>
+      <stop offset="0.55" stop-color="#05070e"/>
+      <stop offset="1" stop-color="#130819"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#00f0ff"/>
+      <stop offset="1" stop-color="#36a6ff"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#173039" stroke-width="1" opacity=".55"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="360" fill="url(#bg)"/>
+  <rect width="1200" height="360" fill="url(#grid)" opacity=".6"/>
+  <path d="M34 34H1166V326H34Z" fill="none" stroke="#00d9e8" stroke-width="2" opacity=".55"/>
+  <path d="M34 56H51M1149 304h17M1125 34h41v41" fill="none" stroke="#ff39b7" stroke-width="4"/>
+  <text x="78" y="89" fill="#00f0ff" font-family="monospace" font-size="17" letter-spacing="5">LOCAL TELEMETRY LINK // READ-ONLY</text>
+  <text x="76" y="161" fill="#e6fbff" font-family="monospace" font-size="53" font-weight="700" letter-spacing="1">ATLAS//ICE//BRIDGE</text>
+  <text x="80" y="199" fill="#8da8b2" font-family="monospace" font-size="18">ONE HOST. ONE SAFE DATA PATH. HOME ASSISTANT READY.</text>
+  <g transform="translate(80 244)">
+    <rect width="230" height="48" rx="4" fill="#07151d" stroke="#159bab"/>
+    <text x="18" y="20" fill="#839ba4" font-family="monospace" font-size="11" letter-spacing="2">ATLAS//ICE</text>
+    <text x="18" y="38" fill="#d5faff" font-family="monospace" font-size="15">127.0.0.1:8090</text>
+  </g>
+  <path d="M327 268h72m-13-9 13 9-13 9" fill="none" stroke="url(#cyan)" stroke-width="3"/>
+  <g transform="translate(420 226)">
+    <rect width="315" height="84" rx="4" fill="#081821" stroke="#00e7f2" stroke-width="2"/>
+    <path d="M0 16h315" stroke="#164a56"/>
+    <text x="18" y="13" fill="#6c9aa4" font-family="monospace" font-size="10" letter-spacing="2">SCOPED TOKEN // LAN API</text>
+    <text x="18" y="49" fill="#f1fbff" font-family="monospace" font-size="18" font-weight="700">ATLAS//ICE//BRIDGE</text>
+    <text x="18" y="70" fill="#00f0ff" font-family="monospace" font-size="13">SYSTEMD � :8091 � mDNS</text>
+    <path d="M277 0v15h20" fill="none" stroke="#ff39b7" stroke-width="4"/>
+  </g>
+  <path d="M752 268h72m-13-9 13 9-13 9" fill="none" stroke="url(#cyan)" stroke-width="3"/>
+  <g transform="translate(850 244)">
+    <rect width="270" height="48" rx="4" fill="#10111d" stroke="#d84aab"/>
+    <text x="18" y="20" fill="#9d7a9a" font-family="monospace" font-size="11" letter-spacing="2">HOME ASSISTANT</text>
+    <text x="18" y="38" fill="#f4eaff" font-family="monospace" font-size="15">SENSORS � HISTORY � ALERTS</text>
+  </g>
+  <text x="80" y="319" fill="#4d6b74" font-family="monospace" font-size="11" letter-spacing="2">SAME UBUNTU HOST AS ATLAS//ICE</text>
+  <text x="1005" y="319" fill="#4d6b74" font-family="monospace" font-size="11" letter-spacing="2">LOCAL BY DESIGN</text>
+</svg>
+
