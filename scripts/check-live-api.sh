@@ -32,14 +32,14 @@ bridge_state="$(curl --fail-with-body --silent --show-error \
   --header 'Accept: application/json' \
   "${BRIDGE_URL%/}/api/v1/state")"
 printf '%s' "$bridge_state" | jq -e '
-  has("updated_at") and has("now") and has("seconds") and has("bans") and
-  has("ai") and has("community") and (.stages | length == 3) and
-  (.decoys | type == "object") and has("attacks_7d") and
-  ([.now, .seconds, .bans, .ai, .community, .attacks_7d] | all(.[]; type == "number")) and
-  ([.stages[]] | all(.[]; type == "number")) and
-  ([.decoys[]] | all(.[]; type == "number")) and
   . as $response |
-  (["feed", "live", "replay", "replayIp", "families"] | all(.[]; . as $key | ($response | has($key) | not)))
+  (has("updated_at") and has("now") and has("seconds") and has("bans") and
+   has("ai") and has("community") and (.stages | length == 3) and
+   (.decoys | type == "object") and has("attacks_7d") and
+   ([.now, .seconds, .bans, .ai, .community, .attacks_7d] | all(.[]; type == "number")) and
+   ([.stages[]] | all(.[]; type == "number")) and
+   ([.decoys[]] | all(.[]; type == "number")) and
+   (["feed", "live", "replay", "replayIp", "families"] | all(.[]; . as $key | ($response | has($key) | not))))
 ' >/dev/null
 
 printf 'End-to-end check passed: ATLAS//ICE read-only endpoints and the local Bridge projection are reachable.\n'
