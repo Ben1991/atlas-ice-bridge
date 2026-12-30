@@ -18,7 +18,7 @@ printf '%s' "$state" | jq -e '
   has("community") and (.stages | length == 3) and (.decoys | type == "object") and
   ([.now, .seconds, .bans, .ai, .community] | all(.[]; type == "number")) and
   ([.stages[]] | all(.[]; type == "number")) and
-  ([.decoys[]] | all(.[]; type == "number"))
+  ([.decoys[]] | all(.[]; type == "object" and (.hits | type == "number")))
 ' >/dev/null
 printf '%s' "$trend" | jq -e '.attacks_7d | type == "number"' >/dev/null
 
