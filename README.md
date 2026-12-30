@@ -1,6 +1,19 @@
 # ATLAS//ICE//BRIDGE
 
-**One local bridge. The useful numbers, where you need them.**
+<div align="center">
+
+<img src="assets/bridge-hero.svg" width="100%" alt="ATLAS//ICE//BRIDGE: a local read-only telemetry path from ATLAS//ICE to Home Assistant">
+
+**One local bridge. The useful numbers, where you need them.**<br>
+Runs beside ATLAS//ICE and carries a small, read-only view to Home Assistant.
+
+[![Ubuntu](https://img.shields.io/badge/Ubuntu-same_host-ff2a5c?style=for-the-badge&labelColor=05050b)](#install-the-bridge-on-the-atlasice-host)
+[![Home Assistant](https://img.shields.io/badge/Home_Assistant-local_integration-00d9e8?style=for-the-badge&labelColor=05050b)](#add-the-home-assistant-integration)
+[![License](https://img.shields.io/badge/license-MIT-2dff7a?style=for-the-badge&labelColor=05050b)](LICENSE)
+
+**[Telemetry](#what-home-assistant-gets)** | **[Install](#install-the-bridge-on-the-atlasice-host)** | **[Home Assistant](#add-the-home-assistant-integration)** | **[API](#local-api)** | **[Security](#security-notes)** | **[Checks](#checks-and-api-verification)**
+
+</div>
 
 ATLAS//ICE watches the doors. The Bridge carries a small, read-only view of that activity to Home Assistant on the same local network. No cloud account, MQTT broker or dashboard password in Home Assistant.
 
