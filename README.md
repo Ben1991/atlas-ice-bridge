@@ -240,11 +240,36 @@ ATLAS responses are decoded directly into typed structures through a bounded rea
 
 ## Add the Home Assistant integration
 
-Copy `custom_components/atlas_ice_bridge` into the `custom_components` directory of your Home Assistant configuration, then restart Home Assistant. The Bridge advertises `_atlas-ice-bridge._tcp.local.`; Home Assistant opens the integration setup flow and asks for the optional Bridge password. Enter the same password configured on the ATLAS host, or leave it blank if password authentication is disabled. No host entry is needed when mDNS works.
+### Install it from the Home Assistant UI
 
-If the Bridge is not discovered, add **ATLAS//ICE//BRIDGE** from **Settings > Devices & services > Add integration**, then enter the ATLAS host's LAN address, port `8091`, and the optional Bridge password. Check that the Home Assistant and ATLAS host are on networks that pass mDNS and that the host firewall allows TCP `8091` from the Home Assistant device.
+Your Home Assistant screen has **Marketplace** under Settings. Use that to install the integration; there is no need to find an **Apps** menu or copy files over SSH.
 
-To change the password later, open the integration's **Reconfigure** flow and enter the new password. Leave it empty only after disabling password authentication on the Bridge host. If Home Assistant receives `401` because the stored password is wrong, it starts the reauthentication flow automatically. For a forgotten password, run the interactive `update.sh` on the Bridge host to set a replacement (or disable it), then enter the same setting in Home Assistant.
+1. In Home Assistant, open **Settings > Marketplace**.
+2. Select **Add from link** in the upper-right corner.
+3. In **GitHub link**, enter `Ben1991/atlas-ice-bridge` (or `https://github.com/Ben1991/atlas-ice-bridge`) and select **Add**.
+4. If Home Assistant asks you to connect GitHub, follow the sign-in link and enter the one-time code on GitHub. The repository is public; this connection lets the Marketplace read and update it.
+5. Find **ATLAS//ICE//BRIDGE** in the Marketplace list, open its page, and select **Install**. Review the version and confirm the install.
+6. Home Assistant should open the integration setup flow. If it does not, go to **Settings > Devices & services** and select **Add integration**. Search for **ATLAS//ICE//BRIDGE**.
+7. Enter the optional Bridge password configured on the ATLAS host. Leave the field empty only if Bridge password authentication is disabled. The ATLAS read-only token is not entered in Home Assistant; it stays on the ATLAS host.
+8. Finish setup. Home Assistant creates the Bridge device and its sensors.
+
+The Bridge announces itself over mDNS/Zeroconf. When Home Assistant and the Bridge host are on the same network segment and multicast is allowed, Home Assistant should discover the Bridge and offer the setup flow automatically after the integration is installed. Discovery does not carry either credential. If no setup prompt appears, open **Settings > Devices & services** and check for a discovered ATLAS//ICE//BRIDGE device. You can also add it manually: choose **Add integration > ATLAS//ICE//BRIDGE**, then enter the ATLAS host's LAN IP address, port `8091`, and the optional Bridge password.
+
+If discovery or connection fails, confirm that the Bridge service is running on the ATLAS host and that Home Assistant can reach TCP port `8091`. mDNS discovery needs multicast between the two devices; VLANs, guest Wi-Fi isolation, or access point multicast filtering can block discovery even when the Bridge's IP is reachable. Manual setup by IP works around discovery filtering, but it does not fix a blocked TCP connection.
+
+### Reconfigure or change the password
+
+To change the password, first change it on the Bridge host using the interactive update script. Then, in Home Assistant, open **Settings > Devices & services**, select the ATLAS//ICE//BRIDGE integration, open its menu, and choose **Reconfigure**. Enter the new password. If you disable authentication on the Bridge, leave the Home Assistant field empty. If Home Assistant receives `401` because its saved password is wrong, it starts reauthentication; enter the current Bridge password there.
+
+### Manual file installation
+
+Use this only if your Home Assistant Marketplace is unavailable or you are on a version without it. Copy the complete `custom_components/atlas_ice_bridge` folder from this repository into the `custom_components` folder inside Home Assistant's configuration directory. The resulting path must be:
+
+```text
+<HA configuration directory>/custom_components/atlas_ice_bridge/manifest.json
+```
+
+For example, if the configuration directory is `/config`, the manifest must be at `/config/custom_components/atlas_ice_bridge/manifest.json`. Do not copy only `manifest.json`; the Python files in the integration folder are required too. Restart Home Assistant after copying. Then open **Settings > Devices & services** and add **ATLAS//ICE//BRIDGE** if the discovered setup flow does not appear automatically.
 
 ## Local API
 
