@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 5793)
-Total output lines: 319
-
 # ATLAS//ICE//BRIDGE
 
 <div align="center">
@@ -159,7 +156,37 @@ curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/insta
 
 Press Enter to accept the shown defaults. The setup asks for the ATLAS URL (default `http://127.0.0.1:8090`), the ATLAS read-only token and the Bridge port (default `8091`). Secret input is hidden. You can also set an optional Home Assistant password; on a fresh install, leave it empty to disable password authentication. The installer warns if it cannot detect an `atlas-ice.service` unit or `atlas-ice` command on the host. For a new installation, it then checks that both scoped ATLAS endpoints return success with the entered token. If they do not, setup asks for a replacement token or lets you retry after fixing ATLAS; it will not install until that check succeeds. A custom ATLAS installation may still work if its local URL and token are configured correctly.
 
-The installer checks for `…793 tokens truncated…all.sh | sudo bash
+The installer checks for `git`, `curl`, `tar`, `sha256sum` and `openssl` and uses Ubuntu's `apt-get` only for tools that are missing. It needs no Docker, database or Python runtime. Go 1.26 or newer is required. If Go is missing or too old, the installer downloads pinned Go 1.27.5 for amd64, arm64 or 32-bit ARM, verifies its SHA-256 checksum and stores it under `/opt/atlas-ice-bridge`; a suitable existing Go installation is left alone. The installer does not change firewall rules. Allow the Bridge port only from Home Assistant and trusted operator devices.
+
+`ATLAS_READ_ONLY_TOKEN` must be generated and managed by ATLAS//ICE. Create or rotate it with `sudo atlas-ice token new`; ATLAS shows it once and stores only its hash. Revoke it with `sudo atlas-ice token revoke`. The installer requires this token before it changes the host. Do not substitute the dashboard password.
+
+### Update or remove the Bridge
+
+Run the update command on the ATLAS host. It fetches the latest repository version and reruns setup. The existing ATLAS read-only token is retained automatically: the hidden token prompt says that Enter keeps the current value, and only a newly entered token replaces it. The update checks the retained token and warns, but continues, if ATLAS rejects it. This lets you finish updating the Bridge and its Home Assistant status sensors even when the upstream token has expired or been revoked. To replace a rotated token, enter the new token at that prompt. The Bridge password prompt also keeps its current value on Enter and accepts `-` to disable password authentication. Entering a new password replaces the old one:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/update.sh | sudo bash
+```
+
+For unattended updates, `--yes` keeps the existing ATLAS token, Bridge password, listen address and other saved settings. It does not prompt or replace the token:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/update.sh | sudo bash -s -- --yes
+```
+
+To set or clear the password without prompts, use the matching command:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/update.sh | sudo BRIDGE_PASSWORD='your-new-password' bash -s -- --yes
+curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/update.sh | sudo BRIDGE_DISABLE_PASSWORD=true bash -s -- --yes
+```
+
+A non-empty password must be 16-256 characters from letters, numbers, `. _ ~ + / = -`. Updates preserve the previous Bridge token as the new password for older manual installs and migrate existing Home Assistant entries. To rotate the upstream token, first run `sudo atlas-ice token new`, then enter the newly shown token at the hidden prompt during the interactive Bridge update. If you already finished the update, run it again and enter the new token. Home Assistant's **ATLAS API status** entity shows **Token rejected** while ATLAS rejects the stored token, and its heartbeat retains the last successful poll time.
+
+To remove only this Bridge, its service, binary and Bridge-specific Go toolchain:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/uninstall.sh | sudo bash
 ```
 
 The uninstaller asks before removal. Add `--yes` to confirm non-interactively; add `--keep-config` to retain `/etc/atlas-ice-bridge.env`. It stops and removes `ice-bridge.service`. On hosts upgrading from earlier Bridge installs, it also stops and removes the Bridge's legacy `atlas-ice-bridge.service`; it does not touch any other `atlas-ice-*` units, ATLAS files, firewall rules or shared packages.
