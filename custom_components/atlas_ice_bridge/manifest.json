@@ -1,0 +1,14 @@
+{
+  "domain": "atlas_ice_bridge",
+  "name": "ATLAS//ICE//BRIDGE",
+  "version": "0.1.0",
+  "documentation": "https://github.com/Ben1991/atlas-ice-bridge",
+  "requirements": [],
+  "codeowners": ["@Ben1991"],
+  "config_flow": true,
+  "zeroconf": [
+    { "type": "_atlas-ice-bridge._tcp.local." }
+  ],
+  "iot_class": "local_polling"
+}
+
