@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ipaddress
+
 import voluptuous as vol
 
 from homeassistant import config_entries
@@ -11,7 +13,13 @@ class AtlasBridgeFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     async def async_step_zeroconf(self, discovery_info):
-        self._discovered_host = discovery_info.host
+        try:
+            address = ipaddress.ip_address(discovery_info.host)
+        except ValueError:
+            return self.async_abort(reason="invalid_discovered_host")
+        if not (address.is_private or address.is_loopback or address.is_link_local):
+            return self.async_abort(reason="invalid_discovered_host")
+        self._discovered_host = address.compressed
         self._discovered_port = int(discovery_info.port)
         await self.async_set_unique_id(f"{self._discovered_host}:{self._discovered_port}")
         self._abort_if_unique_id_configured()
@@ -21,8 +29,40 @@ class AtlasBridgeFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input=None):
         errors = {}
         if user_input is not None:
-            self._discovered_host = user_input[CONF_HOST].strip()
+            try:
+                address = ipaddress.ip_address(user_input[CONF_HOST].strip())
+            except ValueError:
+                errors[CONF_HOST] = "invalid_host"
+            else:
+                if not (address.is_private or address.is_loopback or address.is_link_local):
+                    errors[CONF_HOST] = "invalid_host"
+                else:
+                    self._discovered_host = address.compressed
+            if errors:
+                return self.async_show_form(
+                    step_id="user",
+                    data_schema=vol.Schema(
+                        {
+                            vol.Required(CONF_HOST): str,
+                            vol.Required(CONF_PORT, default=8091): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+                            vol.Required(CONF_TOKEN): str,
+                        }
+                    ),
+                    errors=errors,
+                )
             self._discovered_port = int(user_input[CONF_PORT])
+            if len(user_input[CONF_TOKEN]) < 32:
+                return self.async_show_form(
+                    step_id="user",
+                    data_schema=vol.Schema(
+                        {
+                            vol.Required(CONF_HOST): str,
+                            vol.Required(CONF_PORT, default=8091): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+                            vol.Required(CONF_TOKEN): str,
+                        }
+                    ),
+                    errors={CONF_TOKEN: "token_too_short"},
+                )
             await self.async_set_unique_id(f"{self._discovered_host}:{self._discovered_port}")
             self._abort_if_unique_id_configured()
             self._token = user_input[CONF_TOKEN]
@@ -35,7 +75,7 @@ class AtlasBridgeFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_HOST): str,
-                    vol.Required(CONF_PORT, default=8091): vol.Coerce(int),
+                    vol.Required(CONF_PORT, default=8091): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
                     vol.Required(CONF_TOKEN): str,
                 }
             ),
@@ -44,6 +84,13 @@ class AtlasBridgeFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_credentials(self, user_input=None):
         if user_input is not None:
+            if len(user_input[CONF_TOKEN]) < 32:
+                return self.async_show_form(
+                    step_id="credentials",
+                    data_schema=vol.Schema({vol.Required(CONF_TOKEN): str}),
+                    errors={CONF_TOKEN: "token_too_short"},
+                    description_placeholders={"host": self._discovered_host},
+                )
             return self.async_create_entry(
                 title=f"ATLAS//ICE//BRIDGE ({self._discovered_host})",
                 data={
