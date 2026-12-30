@@ -5,13 +5,19 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   go:
     name: Go checks
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -25,6 +31,7 @@ jobs:
 
   home-assistant:
     name: Home Assistant integration checks
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -34,6 +41,39 @@ jobs:
       - run: bash -n install.sh update.sh uninstall.sh scripts/check-live-api.sh
       - run: python -m compileall -q custom_components
       - run: python -c "import json, pathlib; [json.loads(p.read_text()) for p in pathlib.Path('custom_components').rglob('*.json')]"
+
+      - name: Test live API checker with mock responses
+        shell: bash
+        run: |
+          mock_bin="$(mktemp -d)"
+          trap 'rm -rf "$mock_bin"' EXIT
+          cat >"$mock_bin/curl" <<'MOCK_CURL'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          url="${@: -1}"
+          case "$url" in
+            */api/bridge/v1/state)
+              printf '%s' '{"now":1,"seconds":2,"bans":3,"ai":4,"community":5,"stages":[1,2,3],"decoys":{"ssh":{"hits":6}}}'
+              ;;
+            */api/bridge/v1/timelapse)
+              printf '%s' '{"attacks_7d":7}'
+              ;;
+            */api/v1/state)
+              if [[ "${MOCK_FORBIDDEN_FIELD:-false}" == true ]]; then
+                printf '%s' '{"updated_at":"2026-12-30T00:00:00Z","now":1,"seconds":2,"bans":3,"ai":4,"community":5,"stages":[1,2,3],"decoys":{"ssh":6},"attacks_7d":7,"feed":[]}'
+              else
+                printf '%s' '{"updated_at":"2026-12-30T00:00:00Z","now":1,"seconds":2,"bans":3,"ai":4,"community":5,"stages":[1,2,3],"decoys":{"ssh":6},"attacks_7d":7}'
+              fi
+              ;;
+            *) printf 'unexpected URL: %s\n' "$url" >&2; exit 2 ;;
+          esac
+          MOCK_CURL
+          chmod +x "$mock_bin/curl"
+          PATH="$mock_bin:$PATH" ATLAS_READ_ONLY_TOKEN=test-token bash scripts/check-live-api.sh
+          if PATH="$mock_bin:$PATH" ATLAS_READ_ONLY_TOKEN=test-token MOCK_FORBIDDEN_FIELD=true bash scripts/check-live-api.sh; then
+            echo "The live API checker accepted a forbidden response field." >&2
+            exit 1
+          fi
 
       - name: Check latest ATLAS//ICE release API compatibility
         continue-on-error: true
@@ -75,4 +115,39 @@ jobs:
           else
             echo "::notice title=ATLAS//ICE release compatibility::ATLAS//ICE $tag documents and registers both scoped Bridge endpoints."
           fi
+
+  review-resolution:
+    name: Review resolution
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review' || github.event_name == 'pull_request_review_comment'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all inline review threads to be resolved
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY%%/*}"
+          name="${GITHUB_REPOSITORY#*/}"
+          query='query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner, name:$name) { pullRequest(number:$number) { reviewThreads(first:100) { nodes { isResolved } pageInfo { hasNextPage endCursor } } } } }'
+          response="$(gh api graphql -f query="$query" -F owner="$owner" -F name="$name" -F number="$PR_NUMBER")"
+          unresolved=0
+          while true; do
+            if [[ "$(jq -r '(.errors // []) | length' <<<"$response")" != 0 ]]; then
+              echo "GitHub did not return review threads; refusing to pass the review resolution check." >&2
+              exit 1
+            fi
+            unresolved=$((unresolved + $(jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)] | length' <<<"$response")))
+            has_next="$(jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage' <<<"$response")"
+            [[ "$has_next" == true ]] || break
+            cursor="$(jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.endCursor' <<<"$response")"
+            response="$(gh api graphql -f query='query($owner:String!, $name:String!, $number:Int!, $after:String!) { repository(owner:$owner, name:$name) { pullRequest(number:$number) { reviewThreads(first:100, after:$after) { nodes { isResolved } pageInfo { hasNextPage endCursor } } } } }' -F owner="$owner" -F name="$name" -F number="$PR_NUMBER" -F after="$cursor")"
+          done
+          if (( unresolved > 0 )); then
+            echo "Found $unresolved unresolved inline review thread(s). Resolve all review comments before merging." >&2
+            exit 1
+          fi
+          echo "All inline review threads are resolved."
+
 
