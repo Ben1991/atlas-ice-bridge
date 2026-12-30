@@ -95,7 +95,7 @@ if [[ -z "$repository_dir" ]]; then
   git clone --quiet --depth 1 "https://github.com/${REPOSITORY}.git" "$repository_dir"
 fi
 
-install_missing_packages curl:curl tar:tar sha256sum:coreutils openssl:openssl
+install_missing_packages curl:curl openssl:openssl
 
 read_existing_value() {
   local wanted="$1" line found=""
@@ -288,7 +288,7 @@ if [[ -n "$go_bin" ]]; then
 fi
 
 if [[ "$go_ok" != true ]]; then
-  install_missing_packages curl:curl tar:tar sha256sum:coreutils
+  install_missing_packages tar:tar sha256sum:coreutils
   case "$(uname -m)" in
     x86_64) go_arch="amd64"; go_sha="174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91" ;;
     aarch64) go_arch="arm64"; go_sha="6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb" ;;
@@ -296,7 +296,7 @@ if [[ "$go_ok" != true ]]; then
     *) die "No verified Go toolchain is configured for $(uname -m). Install Go 1.26 or newer, then rerun the installer." ;;
   esac
   go_archive="go${GO_VERSION}.linux-${go_arch}.tar.gz"
-  printf '\nInstalling the pinned Go %s toolchain for %s...\n' "$GO_VERSION" "$go_arch"
+  printf '\nInstalling the pinned Go %s toolchain for %s (official archive: about 64-67 MB)...\n' "$GO_VERSION" "$go_arch"
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --output "$tmp_dir/$go_archive" "https://go.dev/dl/$go_archive"
   printf '%s  %s\n' "$go_sha" "$tmp_dir/$go_archive" | sha256sum --check --status || die "Go archive checksum did not match. Nothing was installed."
   mkdir "$tmp_dir/go"
