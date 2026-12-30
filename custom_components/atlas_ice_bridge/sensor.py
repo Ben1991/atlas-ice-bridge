@@ -6,7 +6,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
 
 STATIC_SENSORS = {
-    "now": ("Open trap connections", "count", "measurement"),
+    "now": ("Open tarpit connections", "count", "measurement"),
     "seconds": ("Attacker time in traps", "s", "total_increasing"),
     "bans": ("Bans", "count", "total_increasing"),
     "ai": ("AI shell sessions", "count", "total_increasing"),
