@@ -10,6 +10,7 @@ Runs beside ATLAS//ICE and carries a small, read-only view to Home Assistant.
 [![Ubuntu](https://img.shields.io/badge/Ubuntu-same_host-ff2a5c?style=for-the-badge&labelColor=05050b)](#install-the-bridge-on-the-atlasice-host)
 [![Home Assistant](https://img.shields.io/badge/Home_Assistant-local_integration-00d9e8?style=for-the-badge&labelColor=05050b)](#add-the-home-assistant-integration)
 [![License](https://img.shields.io/badge/license-MIT-2dff7a?style=for-the-badge&labelColor=05050b)](LICENSE)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-support_development-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white&labelColor=05050b)](https://ko-fi.com/bema1991)
 
 **[Telemetry](#what-home-assistant-gets)** | **[Install](#install-the-bridge-on-the-atlasice-host)** | **[Home Assistant](#add-the-home-assistant-integration)** | **[API](#local-api)** | **[Security](#security-notes)** | **[Checks](#checks-and-api-verification)**
 
@@ -225,4 +226,6 @@ After ATLAS//ICE ships the scoped token and Bridge endpoints, run `ATLAS_READ_ON
 ## Project status
 
 The Home Assistant discovery flow and local Bridge API are in place. End-to-end ATLAS polling depends on the scoped read-only token being added to ATLAS//ICE. This repository intentionally does not fall back to the dashboard password. The project is separate from ATLAS//ICE so it can have its own implementation, releases and Home Assistant compatibility cycle; the upstream project is [canardu1/atlas-ice](https://github.com/canardu1/atlas-ice).
+
+If ATLAS//ICE//BRIDGE is useful to you, you can support its development on [Ko-fi](https://ko-fi.com/bema1991). Thank you for helping keep independent local tools maintained.
 
