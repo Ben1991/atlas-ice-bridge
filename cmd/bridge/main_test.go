@@ -96,7 +96,8 @@ func TestAPIClientDoesNotFollowRedirects(t *testing.T) {
 	}))
 	defer source.Close()
 
-	if _, err := fetchJSON(context.Background(), newAPIClient(), source.URL, "read-token-which-is-long-enough-for-tests"); err == nil {
+	var payload map[string]any
+	if err := fetchJSON(context.Background(), newAPIClient(), source.URL, "read-token-which-is-long-enough-for-tests", &payload); err == nil {
 		t.Fatal("expected redirect response to be rejected")
 	}
 	if redirected {
@@ -418,4 +419,5 @@ func TestPrivateLANOnlyAllowsLinkLocal(t *testing.T) {
 		t.Fatalf("link-local request got %d, want %d", w.Code, http.StatusNoContent)
 	}
 }
+
 

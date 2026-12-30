@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -37,6 +36,20 @@ type safeState struct {
 	Stages    [3]int         `json:"stages"`
 	Decoys    map[string]int `json:"decoys"`
 	Attacks7d int            `json:"attacks_7d"`
+}
+
+type upstreamState struct {
+	Now       *int           `json:"now"`
+	Seconds   *float64       `json:"seconds"`
+	Bans      *int           `json:"bans"`
+	AI        *int           `json:"ai"`
+	Community *int           `json:"community"`
+	Stages    []int          `json:"stages"`
+	Decoys    map[string]any `json:"decoys"`
+}
+
+type upstreamTimelapse struct {
+	Attacks7d *int `json:"attacks_7d"`
 }
 
 type cache struct {
@@ -248,68 +261,73 @@ func newAPIClient() *http.Client {
 }
 
 func fetchState(ctx context.Context, client *http.Client, cfg config) (safeState, error) {
-	stateDoc, err := fetchJSON(ctx, client, cfg.atlasBase+"/api/bridge/v1/state", cfg.atlasToken)
-	if err != nil {
+	var upstream upstreamState
+	if err := fetchJSON(ctx, client, cfg.atlasBase+"/api/bridge/v1/state", cfg.atlasToken, &upstream); err != nil {
 		return safeState{}, fmt.Errorf("state: %w", err)
 	}
-	timelapseDoc, err := fetchJSON(ctx, client, cfg.atlasBase+"/api/bridge/v1/timelapse", cfg.atlasToken)
-	if err != nil {
+	var timelapse upstreamTimelapse
+	if err := fetchJSON(ctx, client, cfg.atlasBase+"/api/bridge/v1/timelapse", cfg.atlasToken, &timelapse); err != nil {
 		return safeState{}, fmt.Errorf("timelapse: %w", err)
 	}
-	var state safeState
-	state.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	var ok bool
-	if state.Now, ok = intValue(stateDoc["now"]); !ok {
+	if upstream.Now == nil || *upstream.Now < 0 {
 		return safeState{}, errors.New("state response has an invalid now counter")
 	}
-	if state.Seconds, ok = floatValue(stateDoc["seconds"]); !ok {
+	if upstream.Seconds == nil || *upstream.Seconds < 0 || math.IsNaN(*upstream.Seconds) || math.IsInf(*upstream.Seconds, 0) {
 		return safeState{}, errors.New("state response has an invalid seconds counter")
 	}
-	if state.Bans, ok = intValue(stateDoc["bans"]); !ok {
+	if upstream.Bans == nil || *upstream.Bans < 0 {
 		return safeState{}, errors.New("state response has an invalid bans counter")
 	}
-	if state.AI, ok = intValue(stateDoc["ai"]); !ok {
+	if upstream.AI == nil || *upstream.AI < 0 {
 		return safeState{}, errors.New("state response has an invalid ai counter")
 	}
-	if state.Community, ok = intValue(stateDoc["community"]); !ok {
+	if upstream.Community == nil || *upstream.Community < 0 {
 		return safeState{}, errors.New("state response has an invalid community counter")
 	}
-	rawStages, ok := stateDoc["stages"].([]any)
-	if !ok || len(rawStages) != len(state.Stages) {
+	if len(upstream.Stages) != 3 {
 		return safeState{}, errors.New("state response has no three-stage counter array")
 	}
-	for i, value := range rawStages {
-		if state.Stages[i], ok = intValue(value); !ok {
+	for i, value := range upstream.Stages {
+		if value < 0 {
 			return safeState{}, fmt.Errorf("state response has an invalid stages[%d] counter", i)
 		}
 	}
-	state.Decoys = map[string]int{}
-	if raw, ok := stateDoc["decoys"].(map[string]any); ok {
-		if len(raw) > maxDecoyCount {
-			return safeState{}, errors.New("state response contains too many decoys")
-		}
-		for id, item := range raw {
-			if counts, ok := item.(map[string]any); ok {
-				hits, present := counts["hits"]
-				if !present {
-					continue
-				}
-				value, valid := intValue(hits)
-				if !valid {
-					return safeState{}, fmt.Errorf("decoy %q has an invalid hits counter", id)
-				}
-				if !validDecoyID(id) {
-					return safeState{}, errors.New("state response contains an invalid decoy ID")
-				}
-				state.Decoys[id] = value
-			}
-		}
-	} else {
+	if upstream.Decoys == nil {
 		return safeState{}, errors.New("state response has no decoy counter map")
 	}
-	if state.Attacks7d, ok = intValue(timelapseDoc["attacks_7d"]); !ok {
+	if len(upstream.Decoys) > maxDecoyCount {
+		return safeState{}, errors.New("state response contains too many decoys")
+	}
+	state := safeState{
+		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+		Now:       *upstream.Now,
+		Seconds:   *upstream.Seconds,
+		Bans:      *upstream.Bans,
+		AI:        *upstream.AI,
+		Community: *upstream.Community,
+		Decoys:    make(map[string]int, len(upstream.Decoys)),
+		Stages:    [3]int{upstream.Stages[0], upstream.Stages[1], upstream.Stages[2]},
+	}
+	for id, item := range upstream.Decoys {
+		if counts, ok := item.(map[string]any); ok {
+			hits, present := counts["hits"]
+			if !present {
+				continue
+			}
+			value, valid := intValue(hits)
+			if !valid {
+				return safeState{}, fmt.Errorf("decoy %q has an invalid hits counter", id)
+			}
+			if !validDecoyID(id) {
+				return safeState{}, errors.New("state response contains an invalid decoy ID")
+			}
+			state.Decoys[id] = value
+		}
+	}
+	if timelapse.Attacks7d == nil || *timelapse.Attacks7d < 0 {
 		return safeState{}, errors.New("timelapse response has no valid attacks_7d counter")
 	}
+	state.Attacks7d = *timelapse.Attacks7d
 	return state, nil
 }
 
@@ -325,41 +343,34 @@ func validDecoyID(id string) bool {
 	return true
 }
 
-func fetchJSON(ctx context.Context, client *http.Client, url, token string) (map[string]any, error) {
+func fetchJSON(ctx context.Context, client *http.Client, url, token string, target any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, &upstreamStatusError{status: resp.StatusCode}
+		return &upstreamStatusError{status: resp.StatusCode}
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(body) > maxResponseBytes {
-		return nil, errors.New("response exceeds 1 MiB")
-	}
-	var doc map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(body))
+	limitedBody := &io.LimitedReader{R: resp.Body, N: maxResponseBytes + 1}
+	decoder := json.NewDecoder(limitedBody)
 	decoder.UseNumber()
-	if err := decoder.Decode(&doc); err != nil {
-		return nil, err
+	if err := decoder.Decode(target); err != nil {
+		return err
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return nil, errors.New("response contains trailing JSON data")
+		return errors.New("response contains trailing JSON data")
 	}
-	if doc == nil {
-		return nil, errors.New("response must be a JSON object")
+	if limitedBody.N == 0 {
+		return errors.New("response exceeds 1 MiB")
 	}
-	return doc, nil
+	return nil
 }
 
 func authorized(r *http.Request, password string) bool {
@@ -409,24 +420,6 @@ func intValue(v any) (int, bool) {
 	}
 }
 
-func floatValue(v any) (float64, bool) {
-	var f float64
-	switch n := v.(type) {
-	case json.Number:
-		parsed, err := n.Float64()
-		if err != nil {
-			return 0, false
-		}
-		f = parsed
-	case float64:
-		f = n
-	case int:
-		f = float64(n)
-	default:
-		return 0, false
-	}
-	return f, f >= 0 && !math.IsNaN(f) && !math.IsInf(f, 0)
-}
 func env(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -434,4 +427,5 @@ func env(key, fallback string) string {
 	return fallback
 }
 func port(addr string) int { _, p, _ := net.SplitHostPort(addr); n, _ := strconv.Atoi(p); return n }
+
 

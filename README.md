@@ -230,13 +230,13 @@ The Bridge is designed to fit alongside ATLAS//ICE on a small Ubuntu host. These
 
 | Resource | Configured budget | What it covers |
 |---|---:|---|
-| Memory | 64 MiB hard systemd limit; Go runtime target 48 MiB | One Bridge process, its HTTP server, mDNS advertiser and small in-memory snapshot. |
+| Memory | 64 MiB hard systemd limit; Go runtime target 32 MiB | One Bridge process, its HTTP server, mDNS advertiser and small in-memory snapshot. |
 | CPU | 15% of one CPU; `GOMAXPROCS=1` | Polling and serving the small numeric state response. |
 | Processes/threads | 32 tasks maximum | The Bridge service cgroup. |
 | Network traffic | Two loopback GETs to ATLAS and two local GETs from Home Assistant every 15 seconds | ATLAS state and timelapse plus Bridge status and numeric state; each upstream response is limited to 1 MiB. |
 | Disk | No telemetry database or history files | State is held in memory; systemd logs are the only ongoing Bridge output. |
 
-Home Assistant stores its own sensor history. Actual CPU and memory use depend on the host and Go runtime and have not been benchmarked on every supported device.
+ATLAS responses are decoded directly into typed structures through a bounded reader. The Bridge no longer holds a second full response copy or builds a generic map for every field; only the decoy subtree remains dynamic. This lowers temporary heap use while retaining the 1 MiB per-response input limit. Home Assistant stores its own sensor history. Actual CPU and memory use depend on the host and Go runtime and have not been benchmarked on every supported device.
 
 ## Add the Home Assistant integration
 
