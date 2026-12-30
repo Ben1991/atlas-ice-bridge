@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -80,8 +83,16 @@ func main() {
 		_ = json.NewEncoder(w).Encode(c.state)
 	})
 
+	serverHTTP := &http.Server{
+		Addr:              cfg.listen,
+		Handler:           privateLANOnly(mux),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+	}
 	log.Printf("ATLAS//ICE//BRIDGE listening on %s", cfg.listen)
-	if err := http.ListenAndServe(cfg.listen, privateLANOnly(mux)); err != nil {
+	if err := serverHTTP.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -94,11 +105,20 @@ func loadConfig() (config, error) {
 		return config{}, errors.New("POLL_INTERVAL must be between 5s and 5m")
 	}
 	cfg := config{atlasBase: base, atlasToken: os.Getenv("ATLAS_READ_ONLY_TOKEN"), bridgeToken: os.Getenv("BRIDGE_TOKEN"), listen: listen, interval: interval}
-	if cfg.atlasToken == "" || cfg.bridgeToken == "" {
-		return config{}, errors.New("ATLAS_READ_ONLY_TOKEN and BRIDGE_TOKEN must be set")
+	if len(cfg.atlasToken) < 32 || len(cfg.bridgeToken) < 32 {
+		return config{}, errors.New("ATLAS_READ_ONLY_TOKEN and BRIDGE_TOKEN must each contain at least 32 characters")
 	}
 	if _, _, err := net.SplitHostPort(listen); err != nil {
 		return config{}, fmt.Errorf("invalid BRIDGE_LISTEN: %w", err)
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return config{}, errors.New("ATLAS_URL must be a plain local HTTP URL")
+	}
+	host := strings.ToLower(u.Hostname())
+	ip := net.ParseIP(host)
+	if !(ip != nil && ip.IsLoopback()) && host != "localhost" {
+		return config{}, errors.New("ATLAS_URL must point to loopback on this host")
 	}
 	return cfg, nil
 }
@@ -109,6 +129,9 @@ func poll(ctx context.Context, cfg config, c *cache) {
 		state, err := fetchState(ctx, client, cfg)
 		if err != nil {
 			log.Printf("upstream poll failed: %v", err)
+			c.Lock()
+			c.ready = false
+			c.Unlock()
 			return
 		}
 		c.Lock()
@@ -139,25 +162,52 @@ func fetchState(ctx context.Context, client *http.Client, cfg config) (safeState
 	}
 	var state safeState
 	state.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	state.Now = integer(stateDoc["now"])
-	state.Seconds = number(stateDoc["seconds"])
-	state.Bans = integer(stateDoc["bans"])
-	state.AI = integer(stateDoc["ai"])
-	state.Community = integer(stateDoc["community"])
-	if raw, ok := stateDoc["stages"].([]any); ok {
-		for i := 0; i < len(raw) && i < len(state.Stages); i++ {
-			state.Stages[i] = integer(raw[i])
+	var ok bool
+	if state.Now, ok = intValue(stateDoc["now"]); !ok {
+		return safeState{}, errors.New("state response has an invalid now counter")
+	}
+	if state.Seconds, ok = floatValue(stateDoc["seconds"]); !ok {
+		return safeState{}, errors.New("state response has an invalid seconds counter")
+	}
+	if state.Bans, ok = intValue(stateDoc["bans"]); !ok {
+		return safeState{}, errors.New("state response has an invalid bans counter")
+	}
+	if state.AI, ok = intValue(stateDoc["ai"]); !ok {
+		return safeState{}, errors.New("state response has an invalid ai counter")
+	}
+	if state.Community, ok = intValue(stateDoc["community"]); !ok {
+		return safeState{}, errors.New("state response has an invalid community counter")
+	}
+	rawStages, ok := stateDoc["stages"].([]any)
+	if !ok || len(rawStages) != len(state.Stages) {
+		return safeState{}, errors.New("state response has no three-stage counter array")
+	}
+	for i, value := range rawStages {
+		if state.Stages[i], ok = intValue(value); !ok {
+			return safeState{}, fmt.Errorf("state response has an invalid stages[%d] counter", i)
 		}
 	}
 	state.Decoys = map[string]int{}
 	if raw, ok := stateDoc["decoys"].(map[string]any); ok {
 		for id, item := range raw {
 			if counts, ok := item.(map[string]any); ok {
-				state.Decoys[id] = integer(counts["hits"])
+				hits, present := counts["hits"]
+				if !present {
+					continue
+				}
+				value, valid := intValue(hits)
+				if !valid {
+					return safeState{}, fmt.Errorf("decoy %q has an invalid hits counter", id)
+				}
+				state.Decoys[id] = value
 			}
 		}
+	} else {
+		return safeState{}, errors.New("state response has no decoy counter map")
 	}
-	state.Attacks7d = integer(timelapseDoc["attacks_7d"])
+	if state.Attacks7d, ok = intValue(timelapseDoc["attacks_7d"]); !ok {
+		return safeState{}, errors.New("timelapse response has no valid attacks_7d counter")
+	}
 	return state, nil
 }
 
@@ -177,14 +227,22 @@ func fetchJSON(ctx context.Context, client *http.Client, url, token string) (map
 		return nil, fmt.Errorf("%s returned %s", url, resp.Status)
 	}
 	var doc map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+	decoder := json.NewDecoder(io.LimitReader(resp.Body, 1<<20))
+	decoder.UseNumber()
+	if err := decoder.Decode(&doc); err != nil {
 		return nil, err
+	}
+	if doc == nil {
+		return nil, errors.New("response must be a JSON object")
 	}
 	return doc, nil
 }
 
 func authorized(r *http.Request, token string) bool {
-	got := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	scheme, got, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(got) != got {
+		return false
+	}
 	return len(got) == len(token) && subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
 }
 
@@ -200,8 +258,46 @@ func privateLANOnly(next http.Handler) http.Handler {
 	})
 }
 
-func integer(v any) int { n, _ := strconv.Atoi(fmt.Sprint(v)); return n }
-func number(v any) float64 { f, _ := strconv.ParseFloat(fmt.Sprint(v), 64); return f }
+func intValue(v any) (int, bool) {
+	var f float64
+	switch n := v.(type) {
+	case json.Number:
+		parsed, err := n.Float64()
+		if err != nil {
+			return 0, false
+		}
+		f = parsed
+	case int:
+		return n, n >= 0
+	case float64:
+		f = n
+	default:
+		return 0, false
+	}
+	if f < 0 || f > float64(int(^uint(0)>>1)) || math.Trunc(f) != f || math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0, false
+	}
+	return int(f), true
+}
+
+func floatValue(v any) (float64, bool) {
+	var f float64
+	switch n := v.(type) {
+	case json.Number:
+		parsed, err := n.Float64()
+		if err != nil {
+			return 0, false
+		}
+		f = parsed
+	case float64:
+		f = n
+	case int:
+		f = float64(n)
+	default:
+		return 0, false
+	}
+	return f, f >= 0 && !math.IsNaN(f) && !math.IsInf(f, 0)
+}
 func env(key, fallback string) string { if v := os.Getenv(key); v != "" { return v }; return fallback }
 func port(addr string) int { _, p, _ := net.SplitHostPort(addr); n, _ := strconv.Atoi(p); return n }
 
