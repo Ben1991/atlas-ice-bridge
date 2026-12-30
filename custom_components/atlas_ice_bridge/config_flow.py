@@ -127,7 +127,7 @@ class AtlasBridgeFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_reauth(self, user_input=None):
-        return await self.async_step_reauth_confirm(user_input)
+        return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(self, user_input=None):
         entry = self._get_reauth_entry()
