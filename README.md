@@ -181,7 +181,7 @@ curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/updat
 curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/update.sh | sudo BRIDGE_DISABLE_PASSWORD=true bash -s -- --yes
 ```
 
-A non-empty password must be 16-256 characters from letters, numbers, `. _ ~ + / = -`. Updates check the upstream once and warn if the stored ATLAS token is no longer accepted, but still complete. Rotate the ATLAS token with `sudo atlas-ice token new`, then paste it at the hidden ATLAS token prompt during the interactive Bridge update. Home Assistant's **ATLAS API status** entity will show **Token rejected** while the old token is unusable, and its heartbeat will retain the last successful poll time.
+A non-empty password must be 16-256 characters from letters, numbers, `. _ ~ + / = -`. Updates preserve the previous Bridge token as the new password for older manual installs and migrate existing Home Assistant entries. Updates check the upstream once and warn if the stored ATLAS token is no longer accepted, but still complete. Rotate the ATLAS token with `sudo atlas-ice token new`, then paste it at the hidden ATLAS token prompt during the interactive Bridge update. Home Assistant's **ATLAS API status** entity will show **Token rejected** while the old token is unusable, and its heartbeat will retain the last successful poll time.
 
 To remove only this Bridge, its service, binary and Bridge-specific Go toolchain:
 
