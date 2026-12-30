@@ -39,6 +39,13 @@ jobs:
         with:
           python-version: '3.12'
       - run: bash -n install.sh update.sh uninstall.sh scripts/check-live-api.sh
+      - name: Verify automatic startup after ATLAS//ICE
+        shell: bash
+        run: |
+          grep -Eq '^After=.*atlas-ice\.service' systemd/ice-bridge.service
+          grep -Eq '^Wants=.*atlas-ice\.service' systemd/ice-bridge.service
+          grep -Fxq 'WantedBy=multi-user.target' systemd/ice-bridge.service
+          grep -Fq 'systemctl enable "$SERVICE_NAME"' install.sh
       - run: python -m compileall -q custom_components
       - run: python -c "import json, pathlib; [json.loads(p.read_text()) for p in pathlib.Path('custom_components').rglob('*.json')]"
 
