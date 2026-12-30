@@ -44,7 +44,19 @@ fi
 [[ "${ID:-}" == ubuntu ]] || die "This installer is designed for Ubuntu with systemd. Detected: ${PRETTY_NAME:-unknown}."
 
 tmp_dir="$(mktemp -d)"
-cleanup() { rm -rf -- "$tmp_dir"; }
+build_progress_pid=""
+build_pid=""
+cleanup() {
+  if [[ -n "$build_pid" ]]; then
+    kill "$build_pid" >/dev/null 2>&1 || true
+    wait "$build_pid" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$build_progress_pid" ]]; then
+    kill "$build_progress_pid" >/dev/null 2>&1 || true
+    wait "$build_progress_pid" >/dev/null 2>&1 || true
+  fi
+  rm -rf -- "$tmp_dir"
+}
 trap cleanup EXIT
 trap 'printf "ERROR: installer failed at line %s. Check the message above.\n" "$LINENO" >&2' ERR
 
@@ -299,7 +311,46 @@ if [[ "$go_ok" != true ]]; then
 fi
 
 printf '\nBuilding ATLAS//ICE//BRIDGE...\n'
-"$go_bin" -C "$repository_dir" build -trimpath -ldflags='-s -w' -o "$tmp_dir/atlas-ice-bridge" ./cmd/bridge
+printf '\nBuilding ATLAS//ICE//BRIDGE...\n'
+printf 'Go downloads any missing modules, then compiles with one worker to keep memory use low. On Raspberry Pi, this can take a few minutes.\n'
+build_log="$tmp_dir/go-build.log"
+GOMAXPROCS=2 "$go_bin" -C "$repository_dir" build -p=1 -trimpath -ldflags='-s -w' -o "$tmp_dir/atlas-ice-bridge" ./cmd/bridge >"$build_log" 2>&1 &
+build_pid=$!
+if [[ -t 1 ]]; then
+  (
+    build_started="$SECONDS"
+    while kill -0 "$build_pid" >/dev/null 2>&1; do
+      elapsed=$((SECONDS - build_started))
+      printf '\rPreparing Bridge... %02d:%02d elapsed' "$((elapsed / 60))" "$((elapsed % 60))"
+      sleep 1
+    done
+    printf '\r'
+  ) &
+  build_progress_pid=$!
+fi
+if wait "$build_pid"; then
+  build_pid=""
+  if [[ -n "$build_progress_pid" ]]; then
+    kill "$build_progress_pid" >/dev/null 2>&1 || true
+    wait "$build_progress_pid" >/dev/null 2>&1 || true
+    build_progress_pid=""
+    printf '\rBuild complete.                                      \n'
+  else
+    cat "$build_log"
+    printf 'Build complete.\n'
+  fi
+else
+  build_status=$?
+  build_pid=""
+  if [[ -n "$build_progress_pid" ]]; then
+    kill "$build_progress_pid" >/dev/null 2>&1 || true
+    wait "$build_progress_pid" >/dev/null 2>&1 || true
+    build_progress_pid=""
+    printf '\n'
+  fi
+  cat "$build_log" >&2
+  die "Go build failed with exit status $build_status. The full compiler output is shown above."
+fi
 
 if ! getent passwd "$SERVICE_USER" >/dev/null; then
   useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
