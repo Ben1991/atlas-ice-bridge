@@ -309,7 +309,8 @@ Run the local checks with:
 go test -race ./...
 go vet ./...
 go build ./...
-bash -n install.sh
+bash -n install.sh update.sh scripts/go-toolchain.sh
+bash tests/test_installer_go.sh
 python -m compileall -q custom_components
 ```
 
