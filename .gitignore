@@ -1,0 +1,5 @@
+/atlas-ice-bridge
+/.venv/
+__pycache__/
+*.py[cod]
+
