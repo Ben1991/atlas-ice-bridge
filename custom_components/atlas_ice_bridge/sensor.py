@@ -12,7 +12,7 @@ class BridgeEntity(CoordinatorEntity):
     """Base entity that registers every sensor on the Bridge device."""
 
     def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry)
+        super().__init__(coordinator)
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.unique_id)},
             name="ATLAS//ICE//BRIDGE",
