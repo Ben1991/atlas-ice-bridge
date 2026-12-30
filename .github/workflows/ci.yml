@@ -59,7 +59,7 @@ jobs:
           esac
           MOCK_CURL
           chmod +x "$mock_bin/curl"
-          PATH="$mock_bin:$PATH" ATLAS_READ_ONLY_TOKEN=test-token scripts/check-live-api.sh
+          PATH="$mock_bin:$PATH" ATLAS_READ_ONLY_TOKEN=test-token bash scripts/check-live-api.sh
 
       - name: Check latest ATLAS//ICE release API compatibility
         continue-on-error: true
