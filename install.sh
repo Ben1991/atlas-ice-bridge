@@ -270,26 +270,43 @@ if [[ -n "$bridge_password" ]]; then
   [[ "$bridge_password" =~ ^[A-Za-z0-9._~+/=-]{16,256}$ ]] || die "Use a 16-256 character password containing only letters, numbers, . _ ~ + / = or -. Use '-' at the password prompt to disable authentication."
 fi
 
-go_bin="$(command -v go || true)"
-go_ok=false
-if [[ -n "$go_bin" ]]; then
-  go_version="$("$go_bin" version 2>/dev/null | awk '{print $3}' | sed 's/^go//')"
-  if [[ "$go_version" =~ ^([0-9]+)\.([0-9]+) ]]; then
-    go_major="${BASH_REMATCH[1]}"
-    go_minor="${BASH_REMATCH[2]}"
-    if (( go_major > 1 || (go_major == 1 && go_minor >= 26) )); then
-      go_ok=true
-    fi
+go_is_compatible() {
+  local candidate="$1" output version major minor
+  [[ -x "$candidate" ]] || return 1
+  output="$("$candidate" version 2>/dev/null)" || return 1
+  version="${output#go version go}"
+  version="${version%% *}"
+  [[ "$version" =~ ^([0-9]+)\.([0-9]+) ]] || return 1
+  major="${BASH_REMATCH[1]}"
+  minor="${BASH_REMATCH[2]}"
+  (( major > 1 || (major == 1 && minor >= 26) ))
+}
+
+go_bin=""
+go_version=""
+go_candidates=()
+system_go="$(command -v go || true)"
+[[ -n "$system_go" ]] && go_candidates+=("$system_go")
+managed_go="/opt/atlas-ice-bridge/toolchains/go${GO_VERSION}/bin/go"
+[[ "$system_go" == "$managed_go" ]] || go_candidates+=("$managed_go")
+
+for candidate in "${go_candidates[@]}"; do
+  if go_is_compatible "$candidate"; then
+    go_bin="$candidate"
+    go_version="$("$go_bin" version | awk '{print $3}' | sed 's/^go//')"
+    break
   fi
-fi
+done
 
-if [[ "$go_ok" == true ]]; then
-  printf 'Download estimate: only uncached Go modules remain, usually a few MB; the existing Go installation will be used.\n'
+if [[ -n "$go_bin" ]]; then
+  printf 'Using existing Go %s at %s; skipping Go toolchain installation.\\n' "$go_version" "$go_bin"
+  printf 'Download estimate: only uncached Go modules remain, usually a few MB.\\n'
 else
-  printf 'Download estimate: about 70-75 MB for a fresh install without Go (64-67 MB for Go, plus source and modules). Missing Ubuntu packages add more.\n'
+  printf 'No working Go 1.26+ installation found in PATH or the Bridge toolchain directory.\\n'
+  printf 'Download estimate: about 70-75 MB for a fresh install without Go (64-67 MB for Go, plus source and modules). Missing Ubuntu packages add more.\\n'
 fi
 
-if [[ "$go_ok" != true ]]; then
+if [[ -z "$go_bin" ]]; then
   install_missing_packages tar:tar sha256sum:coreutils
   case "$(uname -m)" in
     x86_64) go_arch="amd64"; go_sha="174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91" ;;
@@ -304,12 +321,22 @@ if [[ "$go_ok" != true ]]; then
   mkdir "$tmp_dir/go"
   tar -xzf "$tmp_dir/$go_archive" -C "$tmp_dir/go" --strip-components=1
   toolchain_dir="/opt/atlas-ice-bridge/toolchains/go${GO_VERSION}"
-  if [[ ! -x "$toolchain_dir/bin/go" ]]; then
-    [[ ! -e "$toolchain_dir" ]] || die "Incomplete toolchain directory already exists: $toolchain_dir"
+  [[ -x "$tmp_dir/go/bin/go" ]] || die "Downloaded Go toolchain is missing its go executable."
+  "$tmp_dir/go/bin/go" version >/dev/null 2>&1 || die "Downloaded Go toolchain failed its startup check."
+  if [[ -e "$toolchain_dir" ]]; then
+    if [[ -d "$toolchain_dir" ]] && go_is_compatible "$toolchain_dir/bin/go"; then
+      go_bin="$toolchain_dir/bin/go"
+      printf 'A working managed Go toolchain is already present; keeping it.\\n'
+    else
+      printf 'Replacing the incomplete or unusable managed Go toolchain at %s.\\n' "$toolchain_dir"
+      rm -rf -- "$toolchain_dir"
+    fi
+  fi
+  if [[ -z "$go_bin" ]]; then
     install -d -m 0755 "$(dirname -- "$toolchain_dir")"
     mv -- "$tmp_dir/go" "$toolchain_dir"
+    go_bin="$toolchain_dir/bin/go"
   fi
-  go_bin="$toolchain_dir/bin/go"
 fi
 
 printf '\nBuilding ATLAS//ICE//BRIDGE...\n'
