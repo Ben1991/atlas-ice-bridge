@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -37,7 +38,7 @@ func TestFetchStateUsesScopedBearerAndDropsUnapprovedFields(t *testing.T) {
 	}))
 	defer server.Close()
 
-	state, err := fetchState(context.Background(), server.Client(), config{
+	state, err := fetchState(context.Background(), newAPIClient(), config{
 		atlasBase:  server.URL,
 		atlasToken: "read-token-which-is-long-enough-for-tests",
 	})
@@ -70,7 +71,7 @@ func TestFetchStateRejectsUnauthorizedAndMalformedUpstreamResponses(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(handler)
 			defer server.Close()
-			_, err := fetchState(context.Background(), server.Client(), config{
+			_, err := fetchState(context.Background(), newAPIClient(), config{
 				atlasBase:  server.URL,
 				atlasToken: "read-token-which-is-long-enough-for-tests",
 			})
@@ -78,6 +79,26 @@ func TestFetchStateRejectsUnauthorizedAndMalformedUpstreamResponses(t *testing.T
 				t.Fatal("expected the bad upstream response to be rejected")
 			}
 		})
+	}
+}
+
+func TestAPIClientDoesNotFollowRedirects(t *testing.T) {
+	var redirected bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		redirected = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer source.Close()
+
+	if _, err := fetchJSON(context.Background(), newAPIClient(), source.URL, "read-token-which-is-long-enough-for-tests"); err == nil {
+		t.Fatal("expected redirect response to be rejected")
+	}
+	if redirected {
+		t.Fatal("API client followed an upstream redirect")
 	}
 }
 
@@ -132,6 +153,38 @@ func TestIntValueRejectsFractionalAndNegativeValues(t *testing.T) {
 	}
 	if value, ok := intValue(json.Number("42")); !ok || value != 42 {
 		t.Fatalf("intValue(JSON number) = %d, %v; want 42, true", value, ok)
+	}
+}
+
+func TestIntValuePreservesLargeJSONIntegers(t *testing.T) {
+	got, ok := intValue(json.Number("9007199254740993"))
+	if strconv.IntSize == 64 {
+		if !ok || int64(got) != 9007199254740993 {
+			t.Fatalf("intValue lost integer precision: got %d, valid %v", got, ok)
+		}
+		return
+	}
+	if ok {
+		t.Fatalf("intValue accepted an integer larger than this platform's int: %d", got)
+	}
+}
+
+func TestValidDecoyID(t *testing.T) {
+	for _, test := range []struct {
+		id   string
+		want bool
+	}{
+		{"ssh", true},
+		{"web-01", true},
+		{"mazePages", true},
+		{"", false},
+		{"bad/id", false},
+		{"newline\n", false},
+		{strings.Repeat("a", maxDecoyIDLength+1), false},
+	} {
+		if got := validDecoyID(test.id); got != test.want {
+			t.Errorf("validDecoyID(%q) = %v, want %v", test.id, got, test.want)
+		}
 	}
 }
 
