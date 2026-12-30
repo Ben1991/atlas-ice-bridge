@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest an improvement to the local Bridge or Home Assistant integration.
+title: "Feature: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: "The Bridge is intentionally local and read-only. Requests should avoid exposing attacker addresses, commands, replay data or live sessions to Home Assistant."
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: Describe the practical problem or use case.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested behavior
+    validations:
+      required: true
+  - type: textarea
+    id: privacy
+    attributes:
+      label: Data and privacy impact
+      description: Which numeric values or Home Assistant entities are needed?
+    validations:
+      required: true
+
