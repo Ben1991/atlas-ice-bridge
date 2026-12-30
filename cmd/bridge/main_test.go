@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -212,6 +213,41 @@ func TestLoadConfigRejectsInvalidAddressesAndPorts(t *testing.T) {
 				t.Fatal("loadConfig unexpectedly accepted an invalid address or port")
 			}
 		})
+	}
+}
+
+func TestLoadConfigPreservesLegacyBridgeTokenWhenNoPasswordSettingExists(t *testing.T) {
+	oldPassword, hadPassword := os.LookupEnv("BRIDGE_PASSWORD")
+	if err := os.Unsetenv("BRIDGE_PASSWORD"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if hadPassword {
+			_ = os.Setenv("BRIDGE_PASSWORD", oldPassword)
+		} else {
+			_ = os.Unsetenv("BRIDGE_PASSWORD")
+		}
+	})
+	t.Setenv("ATLAS_URL", "http://127.0.0.1:8090")
+	t.Setenv("BRIDGE_LISTEN", "0.0.0.0:8091")
+	t.Setenv("ATLAS_READ_ONLY_TOKEN", "read-token-which-is-long-enough-for-tests")
+	t.Setenv("BRIDGE_TOKEN", "legacy-bridge-token-that-is-long-enough")
+
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.bridgePassword != "legacy-bridge-token-that-is-long-enough" {
+		t.Fatal("legacy bridge credential was not retained as the local password")
+	}
+
+	t.Setenv("BRIDGE_PASSWORD", "")
+	cfg, err = loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.bridgePassword != "" {
+		t.Fatal("an explicitly empty new password setting must disable authentication")
 	}
 }
 
