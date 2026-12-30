@@ -222,7 +222,7 @@ sudo systemctl enable --now ice-bridge
 sudo systemctl status ice-bridge
 ```
 
-The unit runs as the dedicated `atlas-ice-bridge` user, has no shell, and uses systemd filesystem and privilege restrictions. See [Resource budget](#resource-budget) for its configured limits. For a first local run without systemd, export the same variables and run `go run ./cmd/bridge`.
+The installer enables the service at boot. Its systemd unit orders startup after `atlas-ice.service` and requests that ATLAS//ICE start as part of the same boot sequence. If ATLAS takes longer to become ready, the Bridge keeps polling and recovers automatically. The unit runs as the dedicated `atlas-ice-bridge` user, has no shell, and uses systemd filesystem and privilege restrictions. See [Resource budget](#resource-budget) for its configured limits. For a first local run without systemd, export the same variables and run `go run ./cmd/bridge`.
 
 ## Resource budget
 
