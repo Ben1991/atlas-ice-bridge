@@ -28,6 +28,10 @@ atlas-ice() {
   printf '%s' "$MOCK_GENERATED_TOKEN"
 }
 
+show_token_prompt() {
+  :
+}
+
 read_token_choice() {
   printf -v "$1" '%s' "$MOCK_GENERATE_CHOICE"
 }
