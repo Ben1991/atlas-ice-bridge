@@ -149,7 +149,7 @@ To remove only this Bridge, its service, binary and Bridge-specific Go toolchain
 curl -fsSL https://raw.githubusercontent.com/Ben1991/atlas-ice-bridge/main/uninstall.sh | sudo bash
 ```
 
-The uninstaller asks before removal. Add `--yes` to confirm non-interactively; add `--keep-config` to retain `/etc/atlas-ice-bridge.env`. It targets `ice-bridge.service` explicitly and does not remove other `atlas-ice-*` units, ATLAS files, firewall rules or shared packages.
+The uninstaller asks before removal. Add `--yes` to confirm non-interactively; add `--keep-config` to retain `/etc/atlas-ice-bridge.env`. It stops and removes `ice-bridge.service`. On hosts upgrading from earlier Bridge installs, it also stops and removes the Bridge's legacy `atlas-ice-bridge.service`; it does not touch any other `atlas-ice-*` units, ATLAS files, firewall rules or shared packages.
 
 ### Manual installation
 
@@ -242,7 +242,7 @@ If the Bridge is not discovered, add **ATLAS//ICE//BRIDGE** from **Settings > De
 
 ## Checks and API verification
 
-CI runs the Go unit/integration suite with the race detector, `go vet`, a build, `bash -n install.sh`, Home Assistant Python syntax checks and JSON parsing. The Security workflow runs separate Go and Python CodeQL analyses plus `govulncheck`; Dependabot checks Go modules and GitHub Actions for updates, and dependency review runs on pull requests.
+CI runs the Go unit/integration suite with the race detector, `go vet`, a build, `bash -n install.sh`, Home Assistant Python syntax checks and JSON parsing. A warning-only compatibility check also reads the current ATLAS//ICE release tag and checks whether its API documentation and handler register both scoped Bridge endpoints. If upstream has not released them yet, CI reports a warning and continues. This is a release-contract probe, not a live request to an operator's ATLAS host; the Go integration tests use a local mock server. The Security workflow runs separate Go and Python CodeQL analyses plus `govulncheck`; Dependabot checks Go modules and GitHub Actions for updates, and dependency review runs on pull requests.
 
 Run the local checks with:
 

@@ -35,3 +35,44 @@ jobs:
       - run: python -m compileall -q custom_components
       - run: python -c "import json, pathlib; [json.loads(p.read_text()) for p in pathlib.Path('custom_components').rglob('*.json')]"
 
+      - name: Check latest ATLAS//ICE release API compatibility
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -uo pipefail
+          warning() {
+            echo "::warning title=ATLAS//ICE release compatibility::$1"
+          }
+
+          if ! release_json="$(curl --fail --silent --show-error --retry 2 --max-time 20 \
+            https://api.github.com/repos/canardu1/atlas-ice/releases/latest 2>/dev/null)"; then
+            warning "Could not read the latest release metadata; the upstream API compatibility check was skipped."
+            exit 0
+          fi
+
+          tag="$(jq -er '.tag_name | select(type == "string" and length > 0)' <<<"$release_json" 2>/dev/null || true)"
+          if [[ -z "$tag" ]]; then
+            warning "The latest ATLAS//ICE release did not include a readable tag; the upstream API compatibility check was skipped."
+            exit 0
+          fi
+
+          base="https://raw.githubusercontent.com/canardu1/atlas-ice/$tag"
+          if ! api_doc="$(curl --fail --silent --show-error --retry 2 --max-time 20 "$base/docs/manual/api.md" 2>/dev/null)" ||
+             ! api_source="$(curl --fail --silent --show-error --retry 2 --max-time 20 "$base/brain/main.go" 2>/dev/null)"; then
+            warning "Could not read the API contract for ATLAS//ICE $tag; the upstream API compatibility check was skipped."
+            exit 0
+          fi
+
+          missing=()
+          for endpoint in /api/bridge/v1/state /api/bridge/v1/timelapse; do
+            if ! grep -Fq "$endpoint" <<<"$api_doc" || ! grep -Fq "$endpoint" <<<"$api_source"; then
+              missing+=("$endpoint")
+            fi
+          done
+
+          if (("${#missing[@]}" > 0)); then
+            warning "ATLAS//ICE $tag does not publish the scoped Bridge endpoint(s): ${missing[*]}. Release integration is waiting for upstream; this warning does not block CI."
+          else
+            echo "::notice title=ATLAS//ICE release compatibility::ATLAS//ICE $tag documents and registers both scoped Bridge endpoints."
+          fi
+

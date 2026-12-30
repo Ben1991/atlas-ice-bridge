@@ -31,7 +31,9 @@ if [[ "$yes_mode" != true ]]; then
   [[ "$answer" =~ ^[Yy]([Ee][Ss])?$ ]] || { printf 'Uninstall cancelled.\n'; exit 0; }
 fi
 
-systemctl disable --now "${SERVICE_NAME}.service" >/dev/null 2>&1 || true
+for unit in "${SERVICE_NAME}.service" "atlas-ice-bridge.service"; do
+  systemctl disable --now "$unit" >/dev/null 2>&1 || true
+done
 rm -f -- "/etc/systemd/system/${SERVICE_NAME}.service" "/etc/systemd/system/atlas-ice-bridge.service" "$BINARY"
 systemctl daemon-reload
 if [[ "$keep_config" != true ]]; then
